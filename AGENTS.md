@@ -4,8 +4,8 @@ Este repositório pertence ao projeto Lost Coast de Igor XS. A versão atual ent
 
 ## Arquivos da versão
 
-- [Projeto Godot completo](https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.60/Lost-Coast-Arthur-1.60-Godot.zip)
-- [APK Android ARM64 assinado](https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.60/Lost-Coast-Arthur-1.60-ARM64.apk)
+- [Projeto Godot completo](https://github.com/igorxs499-ops/Lost-Coust/raw/37f97951f4780dd3db2a7b3aa0459b39b0c9aabe/Lost-Coast-Arthur-1.60-Godot.zip)
+- [APK Android ARM64 assinado](https://github.com/igorxs499-ops/Lost-Coust/raw/37f97951f4780dd3db2a7b3aa0459b39b0c9aabe/Lost-Coast-Arthur-1.60-ARM64.apk)
 - [Página da versão](https://github.com/igorxs499-ops/Lost-Coust/releases/tag/v1.60)
 
 Extraia o ZIP **Projeto Godot** e abra `Lost-Coast/project.godot` no Godot. O arquivo automático **Source code (zip)** do GitHub reúne os arquivos deste repositório de distribuição.

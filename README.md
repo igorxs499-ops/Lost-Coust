@@ -4,8 +4,8 @@ Os arquivos completos da versão estão na [release v1.60](https://github.com/ig
 
 | Arquivo | Uso |
 | --- | --- |
-| [Projeto Godot 1.60](https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.60/Lost-Coast-Arthur-1.60-Godot.zip) | Projeto editável, cenas, scripts e recursos. |
-| [APK ARM64 1.60](https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.60/Lost-Coast-Arthur-1.60-ARM64.apk) | Instalação no Android ARM64. |
+| [Projeto Godot 1.60](https://github.com/igorxs499-ops/Lost-Coust/raw/37f97951f4780dd3db2a7b3aa0459b39b0c9aabe/Lost-Coast-Arthur-1.60-Godot.zip) | Projeto editável, cenas, scripts e recursos. |
+| [APK ARM64 1.60](https://github.com/igorxs499-ops/Lost-Coust/raw/37f97951f4780dd3db2a7b3aa0459b39b0c9aabe/Lost-Coast-Arthur-1.60-ARM64.apk) | Instalação no Android ARM64. |
 
 O APK ARM64 da v1.60 instala em paralelo com a v1.59. Ele usa a assinatura de distribuição desta edição e o pacote `org.linhademare.resgate.corridacm.arthur160`. O Android mantém os dados de cada instalação separados.
 
