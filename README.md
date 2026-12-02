@@ -1,6 +1,8 @@
 # Lost Coast — Arthur 1.59
 
-- `Projeto-Godot/`: projeto Godot 1.59.
-- `APK/`: APK ARM64 assinado da mesma versão.
+Publicação dos arquivos da versão 1.59 pendente. Estrutura prevista:
 
-As animações aprovadas são preservadas. Consulte `AGENTS.md` no projeto antes de modificá-las.
+- `Projeto-Godot/`: projeto Godot.
+- `APK/`: APK ARM64 assinado.
+
+As animações já aprovadas só podem ser alteradas com autorização explícita do usuário.
