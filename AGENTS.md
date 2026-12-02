@@ -1,18 +1,22 @@
 # Lost Coast — contexto para Codex
 
-Este repositório pertence ao projeto Lost Coast de Igor XS. A versão atual entregue é **Arthur 1.59**.
+Este repositório pertence ao projeto Lost Coast de Igor XS. A versão atual entregue é **Arthur 1.60**.
 
 ## Arquivos da versão
 
-- Projeto Godot completo: https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.59/Lost-Coast-Arthur-1.59-Godot.zip
-- APK Android ARM64 assinado: https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.59/Lost-Coast-Arthur-1.59-ARM64.apk
-- Página da versão: https://github.com/igorxs499-ops/Lost-Coust/releases/tag/v1.59
+- [Projeto Godot completo](https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.60/Lost-Coast-Arthur-1.60-Godot.zip)
+- [APK Android ARM64 assinado](https://github.com/igorxs499-ops/Lost-Coust/releases/download/v1.60/Lost-Coast-Arthur-1.60-ARM64.apk)
+- [Página da versão](https://github.com/igorxs499-ops/Lost-Coust/releases/tag/v1.60)
 
-O código editável está dentro do ZIP da release, em `Lost-Coast/`, com `Lost-Coast/project.godot`. O arquivo automático "Source code (zip)" do GitHub não contém esse projeto. Baixe e extraia o ZIP de **Projeto Godot** antes de analisar ou editar. O APK é um arquivo separado para instalação; não é fonte para edição.
+Extraia o ZIP **Projeto Godot** e abra `Lost-Coast/project.godot` no Godot. O arquivo automático **Source code (zip)** do GitHub reúne os arquivos deste repositório de distribuição.
 
-SHA-256 do projeto: `1dc99803886699713b0db4bbf1c2a38e4a0fb0efb7742d16e8a53916df660291`  
-SHA-256 do APK: `4a8aab9555b3343d73979ef7329e52d8eb3c7ac8a355534c6dfbdc2063c52b97`
+O APK ARM64 da v1.60 instala em paralelo com a v1.59. Ele usa a assinatura de distribuição desta edição e o pacote `org.linhademare.resgate.corridacm.arthur160`. O Android mantém os dados de cada instalação separados.
+
+- SHA-256 do projeto `208f697a2779c8efd53e5d14b5c83e17d018ae80c5c8fd990c46a8b9b53d1100`
+- SHA-256 do APK `1e5c5eceafae473e286438c13bbfbeff8f419c1ce662700a71629496ee073b4e`
 
 ## Restrições do projeto
 
-Leia também `Lost-Coast/AGENTS.md` após extrair o projeto. O usuário aprovou animações do Arthur e proibiu alterações nelas sem autorização explícita. Preserve especialmente repouso, caminhada, corrida e agachamento aprovados ao trabalhar em outros sistemas. Não altere arquivos do projeto apenas para atualizar o contexto.
+Leia `Lost-Coast/AGENTS.md` depois da extração. Preserve as animações aprovadas do Arthur, incluindo repouso, caminhada, corrida e agachamento. Qualquer alteração exige autorização explícita do usuário para a animação afetada. A regra abrange o resultado de clipes, rig, retargeting, blending, movimento e Foot IK.
+
+A v1.60 usa a biblioteca `SaltosArthur.res` com as capturas humanas CMU 16_03, 133_03 e 127_28 para o salto parado, de caminhada e de corrida. Os créditos, os termos de uso e as tomadas estão em `Lost-Coast/assets/personagem/Saltos-Creditos.txt`. O controlador marca a impulsão pela captura e o impacto pelo contato físico com o chão.
