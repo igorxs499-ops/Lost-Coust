@@ -1,6 +1,6 @@
 # Lost Coast — contexto para Codex
 
-Este repositório pertence ao projeto Lost Coast de Igor XS. A versão atual entregue é **Arthur 1.60**.
+Este repositório pertence ao projeto Lost Coast de Igor XS. O agachamento aprovado está na versão **1.88**. O usuário exige autorização explícita para qualquer alteração nesse agachamento, incluindo a pose, a marcha, os apoios e as transições. Os arquivos abaixo registram a distribuição histórica da versão 1.60.
 
 ## Arquivos da versão
 
