@@ -88,6 +88,8 @@ func set_controlled(controlled: bool) -> void:
 	if not controlled:
 		if swimmer.active:
 			exit_water()
+		swimmer.exit_age = -1.
+		swimmer.return_age = -1.
 		if stand.active:
 			stand.active = false
 			crouching = true
@@ -105,7 +107,7 @@ func set_controlled(controlled: bool) -> void:
 
 
 func request_jump() -> void:
-	if not stand.active and not swimmer.active:
+	if not stand.active and not swimmer.active and not swimmer.exiting:
 		jump.requested = true
 
 
@@ -115,7 +117,7 @@ func can_start_stand() -> bool:
 
 
 func toggle_crouch() -> void:
-	if swimmer.active or stand.active or jump.state != JumpMotion.State.GROUND:
+	if swimmer.active or swimmer.exiting or stand.active or jump.state != JumpMotion.State.GROUND:
 		return
 	if not crouching:
 		crouching = true
@@ -126,7 +128,7 @@ func toggle_crouch() -> void:
 
 
 func toggle_run() -> void:
-	if swimmer.active or crouching or stand.active:
+	if swimmer.active or swimmer.exiting or crouching or stand.active:
 		return
 	pace = (pace + 1) % SPEEDS.size()
 
@@ -156,15 +158,13 @@ func adjust_stance(delta: float) -> void:
 
 
 func eye_height() -> float:
-	if swimmer.active:
-		return .90
-	return lerpf(1.66, 1.38, smoothstep(0., 1., stance))
+	var upright_eye := lerpf(1.66, 1.38, smoothstep(0., 1., stance))
+	return lerpf(.90, upright_eye, swimmer.land_mix)
 
 
 func follow_height() -> float:
-	if swimmer.active:
-		return .62
-	return lerpf(1.24, 0.93, smoothstep(0., 1., stance))
+	var upright_follow := lerpf(1.24, 0.93, smoothstep(0., 1., stance))
+	return lerpf(.62, upright_follow, swimmer.land_mix)
 
 
 func set_first_person(enabled: bool) -> void:
@@ -202,7 +202,11 @@ func enter_water(submersion: float) -> void:
 	capsule.position.y = Swim.CAPSULE_HEIGHT * .5 + .001
 
 
-func exit_water() -> void:
+func exit_water(with_transition := false) -> void:
+	if with_transition:
+		swimmer.begin_exit(foot_support)
+		gait.step_phase = .13 + .5 * swimmer.first_boot
+		move_begun = true
 	swimmer.active = false
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	velocity.y = minf(0., velocity.y)
@@ -219,9 +223,12 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		var floor_y := beach.surface(water_point)
 		var depth := level - floor_y
 		var submersion := level - global_position.y
-		if swimmer.active and depth < .92:
-			exit_water()
-		elif not swimmer.active and depth > 1.15 and submersion > 1.02:
+		# Use the shoreline depth for mode changes. A breaking wave can
+		# change immersion without moving the bottom away from the boots.
+		var bed_depth := Ocean.LEVEL - floor_y
+		if swimmer.active and bed_depth < Swim.EXIT_DEPTH and global_position.y - floor_y < .34:
+			exit_water(true)
+		elif not swimmer.active and bed_depth > 1.15 and depth > 1.15 and submersion > 1.02:
 			enter_water(submersion)
 		if swimmer.active:
 			swimmer.move(delta, self, direction, water_axis, lerpf(Ocean.LEVEL, level, .42), floor_y, Seabed.LIMIT)
@@ -234,18 +241,28 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
 		foot_support.begin_crouch_step()
-	adjust_stance(delta)
+	var leaving_water := swimmer.exiting
+	if leaving_water:
+		var height := lerpf(Swim.CAPSULE_HEIGHT, STANDING_HEIGHT, swimmer.land_mix)
+		var extension := height - (capsule.shape as CapsuleShape3D).height
+		if extension > .001 and not test_move(global_transform, Vector3.UP * extension):
+			(capsule.shape as CapsuleShape3D).height = height
+			capsule.position.y = height * .5 + .001
+	else:
+		adjust_stance(delta)
 	var goal_speed: float = SPEEDS[pace]
 	var low := smoothstep(0., 1., stance)
 	var upright := not crouching and not stand.active and stance <= .001
 	var grounded_before := is_on_floor()
-	var can_wade := upright and grounded_before and jump.state == JumpMotion.State.GROUND and ocean != null
+	var can_wade := upright and (grounded_before or leaving_water) and jump.state == JumpMotion.State.GROUND and ocean != null
 	if can_wade:
 		wading.sample(delta, immersion)
 	else:
 		wading.reset()
 	var legacy_water := smoothstep(.48, 1.10, immersion)
 	var pace_limit := wading.regulate_speed(goal_speed) if can_wade else lerpf(goal_speed, CROUCH_SPEED, low) * lerpf(1.0, .55, legacy_water)
+	if leaving_water:
+		pace_limit = minf(pace_limit, lerpf(.70, WALK_SPEED, swimmer.land_mix))
 	var desired := Vector3.ZERO if stand.active else direction * pace_limit
 	var from := global_position
 	var destination := global_position + desired * delta
@@ -254,7 +271,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		desired = Vector3.ZERO
 
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
-	var takeoff := jump.before_move(delta, grounded_before, upright, horizontal.length(), GRAVITY)
+	var takeoff := 0. if leaving_water else jump.before_move(delta, grounded_before, upright, horizontal.length(), GRAVITY)
 	var reversing := not desired.is_zero_approx() and horizontal.length() > .26 and horizontal.normalized().dot(desired.normalized()) < -.3
 	var accel := DECELERATION if desired.is_zero_approx() or reversing else ACCELERATION
 	var difference := desired-horizontal
@@ -294,20 +311,26 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	velocity.y = 0.0 if grounded_before else velocity.y - GRAVITY * delta
+	if leaving_water:
+		velocity.y = maxf(-.78, velocity.y)
 	if takeoff > 0.:
 		velocity.y = takeoff
 		foot_support.reset()
 	var incoming := velocity.y
 	var snap := floor_snap_length
-	if not grounded_before or takeoff > 0.:
+	if leaving_water and not grounded_before:
+		floor_snap_length = minf(snap, .032)
+	elif not grounded_before or takeoff > 0.:
 		floor_snap_length = 0. if upright and (jump.state != JumpMotion.State.GROUND or incoming < -JumpMotion.FALL_SPEED) else snap
 	move_and_slide()
 	floor_snap_length = snap
-	jump.after_move(delta, self, grounded_before, incoming, upright, GRAVITY, foot_support)
+	if not leaving_water:
+		jump.after_move(delta, self, grounded_before, incoming, upright, GRAVITY, foot_support)
 
 	var recovery_floor := Ocean.LEVEL - 2.3 if ocean == null else beach.surface(Vector2(global_position.x, global_position.z)) - 3.0
 	if global_position.y < recovery_floor:
 		global_position = spawn
+		swimmer.exit_age = -1.
 		jump.reset()
 		velocity = Vector3.ZERO
 		previous_speed = 0.
@@ -337,6 +360,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	model.rotation.y = old_yaw+yaw_step
 	var turned := angle_difference(old_yaw, model.rotation.y) / delta
 	var travel := global_position.distance_to(from)
+	var step_rate := lerpf(.20, 1.0, swimmer.land_mix) if leaving_water else 1.0
 	walking = speed > .12 and is_on_floor()
 	if not desired.is_zero_approx() and not move_begun and previous_speed < .12 and gait.movement < .15:
 		gait.step_phase = 0.24 if lead_index == 0 else 0.74
@@ -348,7 +372,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var grounded := is_on_floor()
 	var dry_transfer := upright and grounded and jump.state == JumpMotion.State.GROUND and (
 			immersion <= Wading.MIN_WET and wading.depth <= Wading.MIN_WET and wading.weight <= .002)
-	gait.update(delta, travel if grounded else 0., speed if grounded else 0.,
+	gait.update(delta, travel * step_rate if grounded else 0., speed if grounded else 0.,
 			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer)
 	response.pose(gait,self,model,attention,delta)
 	if stand.active and grounded:
@@ -380,7 +404,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight, gait.run_weight)
 	if can_wade and grounded and jump.state == JumpMotion.State.GROUND:
 		var distance := (global_position - from).slide(Vector3.UP).length()
-		wading.pose(delta, distance, actual, beach, ocean)
+		wading.pose(delta, distance * step_rate, actual, beach, ocean)
+	if leaving_water:
+		swimmer.finish_exit_pose(delta, grounded, foot_support)
 	if not is_low and jump.state != JumpMotion.State.GROUND:
 		var jump_weight := jump.pose()
 		if grounded:

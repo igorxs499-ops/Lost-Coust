@@ -117,7 +117,7 @@ func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: O
 	var effort := smoothstep(.09, 1.08, depth)
 	var wet_weight := smoothstep(.002, .96, weight)
 	stride = lerpf(1.31, .91, effort) * lerpf(.52, 1., smoothstep(.12, .65, speed))
-	duty = lerpf(.61, .69, effort)
+	duty = lerpf(.60, .66, effort)
 	if entering:
 		phase = gait.step_phase
 	phase = fposmod(phase + travel / stride, 1.)
@@ -250,10 +250,13 @@ func foot_target(index: int, p: float, effort: float, speed: float, yaw: float,
 	if moving:
 		var sweep := smoothstep(0., 1., progressed)
 		point = step.departure.lerp(step.landing, sweep)
-		lift = pow(sin(PI * progressed), 1.5) * lerpf(.079, .214, effort) * smoothstep(.045, .50, speed)
-		pitch = lerpf(.22, -.17, smoothstep(.02, .76, progressed)) + .15 * smoothstep(.83, 1., progressed)
+		# Lead with the forefoot and skim above the sampled bottom. A low
+		# clearance through most of recovery gives the boot a dragging arc.
+		var skim := smoothstep(0., .23, progressed) * (1. - smoothstep(.53, 1., progressed))
+		lift = skim * lerpf(.026, .062, effort) * smoothstep(.045, .49, speed)
+		pitch = lerpf(.16, .035, smoothstep(0., .57, progressed)) * (1. - smoothstep(.72, 1., progressed))
 	else:
-		pitch = -.02 * (1. - smoothstep(0., .13, p)) + .22 * smoothstep(duty - .13, duty, p)
+		pitch = .16 * smoothstep(duty - .13, duty, p)
 
 	# Cross-steps during sharp turns would twist the knee. Keep a planted
 	# contact until it reaches the inside edge of its own leg's lane.
@@ -302,5 +305,6 @@ func step_effect(index: int, delta: float, velocity: Vector3, beach: Beach, ocea
 	var loading := planting and sole.y < surface + .008
 	if column > MIN_WET and (crossing or loading):
 		var foot_velocity := (sole - prior) / delta
+		foot_velocity.y = maxf(-.76, foot_velocity.y)
 		ocean.foot_impact(point, velocity, column, foot_velocity)
 		step.splashed = true

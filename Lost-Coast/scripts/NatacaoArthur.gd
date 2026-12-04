@@ -1,11 +1,15 @@
 extends RefCounted
 
 const Gait := preload("res://scripts/MarchaArthur.gd")
+const Feet := preload("res://scripts/ApoioDosPes.gd")
 const SURFACE_DRAFT := .82
 const SPEED := 3.10
 const VERTICAL_SPEED := 2.75
 const CAPSULE_HEIGHT := 1.1
 const EDGE_MARGIN := .35
+const EXIT_DEPTH := 1.04
+const EXIT_DURATION := .94
+const RETURN_DURATION := .32
 
 var active := false
 var draft := SURFACE_DRAFT
@@ -14,6 +18,22 @@ var pitch := 0.0
 var gait: Gait
 var rig: Skeleton3D
 var limbs: Array[PackedInt32Array] = []
+var exit_age := -1.
+var return_age := -1.
+var return_land_mix := 0.
+var land_mix: float:
+	get:
+		if exiting:
+			return smoothstep(0., EXIT_DURATION, exit_age)
+		if active:
+			return return_land_mix * (1. - smoothstep(0., RETURN_DURATION, return_age)) if return_age >= 0. else 0.
+		return 1.
+var exiting: bool:
+	get: return exit_age >= 0.
+var first_boot := 0
+var outgoing_rotations: Array[Quaternion] = []
+var outgoing_positions := PackedVector3Array()
+var outgoing_boots: Array[Transform3D] = []
 
 
 func _init(controller: Gait) -> void:
@@ -27,10 +47,66 @@ func _init(controller: Gait) -> void:
 
 
 func begin(submersion: float) -> void:
+	if exiting:
+		return_land_mix = land_mix
+		capture_pose()
+		return_age = 0.
+	exit_age = -1.
 	active = true
 	draft = maxf(SURFACE_DRAFT, submersion)
 	pitch = deg_to_rad(45.)
 	clock = 0.0
+
+
+func capture_pose() -> void:
+	outgoing_rotations.resize(rig.get_bone_count())
+	for bone in outgoing_rotations.size():
+		outgoing_rotations[bone] = rig.get_bone_pose_rotation(bone)
+	outgoing_positions = PackedVector3Array([rig.get_bone_pose_position(gait.hips),
+			rig.get_bone_pose_position(gait.spine), rig.get_bone_pose_position(gait.chest)])
+
+
+func begin_exit(support: Feet) -> void:
+	capture_pose()
+	outgoing_boots.clear()
+	for foot in support.feet:
+		outgoing_boots.append(rig.get_bone_global_pose(foot.ankle))
+	var left := outgoing_boots[0].origin
+	var right := outgoing_boots[1].origin
+	first_boot = 0 if left.y - .30 * left.z <= right.y - .30 * right.z else 1
+	exit_age = 0.
+	return_age = -1.
+
+
+func blend_from_pose(mix: float) -> void:
+	for bone in outgoing_rotations.size():
+		var target := rig.get_bone_pose_rotation(bone)
+		rig.set_bone_pose_rotation(bone, outgoing_rotations[bone].slerp(target, mix))
+	for i in outgoing_positions.size():
+		var bone: int = [gait.hips, gait.spine, gait.chest][i]
+		rig.set_bone_pose_position(bone, outgoing_positions[i].lerp(rig.get_bone_pose_position(bone), mix))
+
+
+func finish_exit_pose(delta: float, grounded: bool, support: Feet) -> void:
+	exit_age += delta
+	if exit_age >= EXIT_DURATION:
+		exit_age = -1.
+		return
+
+	# The ground pose already includes the sand and prop contacts. Bring
+	# the lower boot to that support first, while the torso is still rising.
+	var landing_boots: Array[Transform3D] = []
+	for foot in support.feet:
+		landing_boots.append(rig.get_bone_global_pose(foot.ankle))
+	blend_from_pose(land_mix)
+	for i in support.feet.size():
+		var first := i == first_boot
+		var contact := smoothstep(.055 if first else .18, .53 if first else .71, exit_age) if grounded else land_mix
+		var source := outgoing_boots[i]
+		var goal := landing_boots[i]
+		var target := source.origin.lerp(goal.origin, contact)
+		var orientation := source.basis.orthonormalized().slerp(goal.basis.orthonormalized(), contact)
+		support.solve(support.feet[i], target, orientation, 1. - contact)
 
 
 func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
@@ -85,6 +161,11 @@ func pose(delta: float, speed: float, vertical: float) -> void:
 		aim(row[1], row[2], forearm_dir)
 		turn(row[3], Basis(Vector3.RIGHT, sin(phase * 2.0 + i * PI) * lerpf(.17, .34, travel)))
 		turn(row[4], Basis(Vector3.RIGHT, -.15 - maxf(0.0, sin(phase * 2.0 + i * PI)) * .36))
+	if return_age >= 0.:
+		return_age += delta
+		blend_from_pose(smoothstep(0., RETURN_DURATION, return_age))
+		if return_age >= RETURN_DURATION:
+			return_age = -1.
 
 
 func aim(parent: int, child: int, direction: Vector3) -> void:
