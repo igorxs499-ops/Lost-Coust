@@ -1,0 +1,35 @@
+Arthur Meigan — sistema de salto v1.60
+
+Captura humana da Carnegie Mellon University Graphics Lab Motion Capture Database.
+Tomadas originais a 120 Hz, indicadas pelos identificadores do catálogo CMU:
+
+- 16_03, High Jump, quadros BVH 105–304. Salto parado com os dois pés.
+  Catálogo: https://mocap.cs.cmu.edu/search.php?subjectnumber=16
+  SHA-256 do BVH: 6cab2d9485e5c449670bbbf7fdd184b6eabf5cc461ef766811b3d4bd89ae3a25
+- 133_03, Walk Jump, quadros BVH 710–846. Salto a partir da caminhada.
+  Catálogo: https://mocap.cs.cmu.edu/search.php?subjectnumber=133
+  SHA-256 do BVH: e9b4f8c00a5cf26595167d87269b577703aea7f34b51a8a2bbcf6e820189fc36
+- 127_28, Run Jump Over, quadros BVH 36–181. Salto em corrida com
+  impulsão unilateral e retomada em passada. Inclui uma variante
+  espelhada para iniciar com a outra perna de apoio.
+  Catálogo: https://mocap.cs.cmu.edu/search.php?subjectnumber=127
+  SHA-256 do BVH: 69cf8b3d5b3129c8844e0b775000daff4985bf4409e6051b5d40fd2c5fa05a7b
+
+Os clipes já existentes para queda de borda e suas aterrissagens incluem 82_02
+e trechos de 16_01, 133_03 e 75_01.
+
+The data used in this project was obtained from mocap.cs.cmu.edu.
+The database was created with funding from NSF EIA-0196217.
+Termos de uso: https://mocap.cs.cmu.edu/faqs.php
+Conversão BVH: Bruce Hahne (cgspeed).
+Espelho dos BVHs: https://github.com/una-dinosauria/cmu-mocap
+Notas e termos da conversão:
+https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/READMEFIRST.txt
+
+As gravações acima foram transferidas para o esqueleto do Arthur. Os eventos
+de saída, ápice, contato e absorção são marcados na biblioteca de animações.
+O deslocamento da cápsula usa a física do Godot. O movimento relativo da
+pelve preserva a transferência de peso e o apoio dos pés segue o terreno.
+
+Referências de direção para peso, preparação e retomada: Uncharted 4
+(Naughty Dog) e Red Dead Redemption 2 (Rockstar Games).

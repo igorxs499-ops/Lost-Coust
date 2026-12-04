@@ -1,0 +1,5 @@
+LOST COAST 1.35 - PROJETO GODOT EDITAVEL PARA ANDROID
+
+Extraia este ZIP em uma pasta nova. Importe no Godot 4.7.2 o arquivo Lost-Coast-1.35-Abertura-Nativa/project.godot. Nao extraia por cima do projeto anterior e aguarde a importacao inicial.
+
+Abertura.tscn e Carregamento.tscn usam imagens e fonte nativas .res; abrem mesmo antes do cache de importacao ser criado. O ZIP contem todos os recursos usados pelo jogo. O video legado nao utilizado e copias de texturas externas ja embutidas nos modelos GLB foram omitidos para caber em um ZIP unico.

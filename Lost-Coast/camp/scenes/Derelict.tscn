@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://camp/models/naufragio.glb" id="1"]
+[ext_resource type="Script" path="res://camp/scripts/Derelict.gd" id="2"]
+[ext_resource type="PackedScene" path="res://camp/models/mala.glb" id="3"]
+
+[node name="Destrocos" type="Node3D"]
+script = ExtResource("2")
+
+[node name="Casco" parent="." instance=ExtResource("1")]
+rotation = Vector3(-0.025, 0, -0.075)
+
+[node name="Mala" parent="." instance=ExtResource("3")]
+position = Vector3(-2.43, 0.01, 2.60)
+rotation = Vector3(0, 0.22, 0)
+
+[node name="Salvados" type="Marker3D" parent="Mala"]
+position = Vector3(0, 0.22, 0.08)

@@ -1,0 +1,18 @@
+Lost Coast — revisão de locomoção sobre 1.35 Abertura Nativa
+Caminhada: CMU 07_02. Corrida: CMU 09_03. Ciclos redirecionados ao esqueleto jogável do Arthur.
+The data used in this project was obtained from mocap.cs.cmu.edu.
+The database was created with funding from NSF EIA-0196217.
+http://mocap.cs.cmu.edu/subjects/07/
+http://mocap.cs.cmu.edu/subjects/09/
+Testado no Godot 4.7.2 para desktop em terreno plano e rampa de 20%. Teste físico Android pendente.
+
+Revisão do modo Corrida — Arthur Meigan
+Fonte do novo ciclo: Carnegie Mellon Graphics Lab Motion Capture Database, sujeito 09, tomada 01.
+Conversão BVH de Bruce Hahne / cgspeed, obtida em https://github.com/una-dinosauria/cmu-mocap/blob/master/data/009/09_01.bvh
+Patrocínio da base: NSF EIA-0196217.
+Ciclo de 91 intervalos a 120 Hz, retarget para o rig jogável. Distância no controlador: 2,5674 m por ciclo.
+Prévia com marcha, blending e IK no Godot 4.7.2, piso plano, 4,5 m/s.
+
+Versão 1.44 — A corrida jogável usa o ciclo CMU 09_02 refinado na versão 1.43. Ciclo de 2,43199 m a 4,5 m/s. Ajustes de postura, inclinação em curva e apoio são aplicados ao reproduzir a animação.
+Versão 1.45 — Corrida a 5,4 m/s, com fase da passada ligada à distância percorrida.
+Versão 1.46 — O seletor alterna entre caminhada e corrida. Corrida a 5,13 m/s com o mesmo clipe.

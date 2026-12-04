@@ -1,0 +1,181 @@
+{
+  "dock_seconds": 67.20833333333333,
+  "dock_frames": 1613,
+  "sea_start": 5.70833333333,
+  "frames": 2724,
+  "dock": [
+    {
+      "voz": "Iara",
+      "plano": "iara",
+      "tom": "seco",
+      "fala": "Seis meses amarrado. Tu nem veio tirar a água do porão, Arthur.",
+      "pausa": 0.56,
+      "start": 2.8,
+      "end": 6.614833333333333
+    },
+    {
+      "voz": "Arthur",
+      "plano": "arthur",
+      "tom": "conversa",
+      "fala": "Eu tava no baixio. Se eu faltasse um dia, o patrão descontava dois do acerto.",
+      "pausa": 0.42,
+      "start": 7.174833333333334,
+      "end": 11.699416666666668
+    },
+    {
+      "voz": "Iara",
+      "plano": "iara",
+      "tom": "seco",
+      "fala": "E dessa vez tu trouxe o quê de lá?",
+      "pausa": 0.5,
+      "start": 12.119416666666668,
+      "end": 14.335250000000002
+    },
+    {
+      "voz": "Arthur",
+      "plano": "dois",
+      "tom": "conversa",
+      "fala": "Uma história. O Toledo jura que tem terra depois do banco. Os outros só baixaram a cabeça.",
+      "pausa": 0.53,
+      "start": 14.835250000000002,
+      "end": 20.04141666666667
+    },
+    {
+      "voz": "Iara",
+      "plano": "iara",
+      "tom": "ironia",
+      "fala": "Toledo jurava que sabia nadar. Eu que puxei o homem do rio.",
+      "pausa": 0.66,
+      "start": 20.57141666666667,
+      "end": 24.041625000000003
+    },
+    {
+      "voz": "Arthur",
+      "plano": "carta",
+      "tom": "baixo",
+      "fala": "Aí eu lembrei dessa dobra. Vira a carta, Iara.",
+      "pausa": 0.48,
+      "start": 24.701625000000003,
+      "end": 27.74204166666667
+    },
+    {
+      "voz": "Iara",
+      "plano": "carta",
+      "tom": "conversa",
+      "fala": "Teu avô marcava aí até onde dava pra voltar. A lápis, pra apagar na outra maré.",
+      "pausa": 0.46,
+      "start": 28.22204166666667,
+      "end": 32.92008333333334
+    },
+    {
+      "voz": "Arthur",
+      "plano": "carta",
+      "tom": "baixo",
+      "fala": "Olha o verso. De dobrar tanto, ficou marcado dos dois lados.",
+      "pausa": 0.58,
+      "start": 33.38008333333334,
+      "end": 37.171916666666675
+    },
+    {
+      "voz": "Iara",
+      "plano": "carta",
+      "tom": "aviso",
+      "fala": "Tô vendo. Daqui pra frente… papel em branco.",
+      "pausa": 0.8,
+      "start": 37.75191666666667,
+      "end": 41.20004166666667
+    },
+    {
+      "voz": "Arthur",
+      "plano": "arthur",
+      "tom": "confissao",
+      "fala": "Faz nove anos que eu acordo no escuro pra cavar onde mandam. Hoje… sou eu que vou escolher pra onde vou.",
+      "pausa": 0.72,
+      "start": 42.00004166666667,
+      "end": 48.94625
+    },
+    {
+      "voz": "Iara",
+      "plano": "dois",
+      "tom": "aviso",
+      "fala": "Então escolhe a volta também. Se as cegonhas vierem de frente, Arthur, vira junto. Elas sentem o vento primeiro.",
+      "pausa": 0.58,
+      "start": 49.66625,
+      "end": 56.41616666666666
+    },
+    {
+      "voz": "Arthur",
+      "plano": "arthur",
+      "tom": "conversa",
+      "fala": "Eu volto antes da janta.",
+      "pausa": 0.58,
+      "start": 56.99616666666666,
+      "end": 58.733999999999995
+    },
+    {
+      "voz": "Iara",
+      "plano": "chave",
+      "tom": "baixo",
+      "fala": "Não promete hora. Me traz a mala. Se molhar, gira a chave devagar.",
+      "pausa": 1.15,
+      "start": 59.31399999999999,
+      "end": 63.42287499999999
+    }
+  ],
+  "sea": [
+    {
+      "inicio": 13.2,
+      "limite": 17.95,
+      "tom": "baixo",
+      "fala": "Rajadas no litoral… Pera. Esse jornal é de anteontem.",
+      "voz": "Arthur",
+      "start": 74.70000000000333,
+      "end": 78.95883333333666
+    },
+    {
+      "inicio": 19.9,
+      "limite": 23.8,
+      "tom": "medo",
+      "fala": "Tudo voltando pro cais… A Iara falou.",
+      "voz": "Arthur",
+      "start": 81.40000000000332,
+      "end": 84.63150000000331
+    },
+    {
+      "inicio": 24.1,
+      "limite": 25.9,
+      "tom": "baixo",
+      "fala": "Só até o banco.",
+      "voz": "Arthur",
+      "start": 85.60000000000333,
+      "end": 86.75354166667
+    },
+    {
+      "inicio": 31.25,
+      "limite": 33.42,
+      "tom": "desespero",
+      "fala": "Pega! Vai, pega!",
+      "voz": "Arthur",
+      "start": 92.75000000000333,
+      "end": 94.12929166666999
+    },
+    {
+      "inicio": 39.25,
+      "limite": 41.46,
+      "tom": "agua",
+      "fala": "Não larga… não larga.",
+      "voz": "Arthur",
+      "start": 100.75000000000333,
+      "end": 102.86250000000332
+    },
+    {
+      "inicio": 47.55,
+      "limite": 51.12,
+      "tom": "atordoado",
+      "fala": "Iara?… A mala. Cadê o cais?",
+      "voz": "Arthur",
+      "start": 109.05000000000332,
+      "end": 112.18195833333665
+    }
+  ]
+}

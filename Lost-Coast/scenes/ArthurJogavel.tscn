@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ArthurJogavel.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/personagem/Arthur-Jogavel.glb" id="2"]
+
+[sub_resource type="CapsuleShape3D" id="Capsule"]
+radius = 0.23
+height = 1.77
+
+[node name="ArthurJogavel" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 3
+floor_snap_length = 0.31
+floor_constant_speed = true
+floor_max_angle = 0.785398
+script = ExtResource("1")
+
+[node name="Colisao" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.886, 0)
+shape = SubResource("Capsule")
+
+[node name="Modelo" parent="." instance=ExtResource("2")]

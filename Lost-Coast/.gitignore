@@ -1,0 +1,5 @@
+.godot/
+node_modules/
+*.keystore
+*.jks
+.env

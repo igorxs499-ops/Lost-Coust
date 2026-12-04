@@ -1,0 +1,383 @@
+extends CharacterBody3D
+
+const WALK_SPEED := Gait.WALK_SPEED
+const RUN_SPEED := Gait.RUN_SPEED
+const SPEEDS := [WALK_SPEED, RUN_SPEED]
+const PACE_LABELS := ["Andar", "Corrida"]
+const CROUCH_SPEED := 0.73
+const STANDING_HEIGHT := 1.77
+const CROUCH_HEIGHT := 1.57
+const Gait := preload("res://scripts/MarchaArthur.gd")
+const FootSupport := preload("res://scripts/ApoioDosPes.gd")
+const JumpMotion := preload("res://scripts/SaltoArthur.gd")
+const Attention := preload("res://scripts/AtencaoArthur.gd")
+const StandMotion := preload("res://scripts/LevantarArthur.gd")
+const Response := preload("res://scripts/RespostaCorporal.gd")
+var attention := Attention.new()
+var response: Response
+var traction := Vector3.ZERO
+const ACCELERATION := 5.2
+const DECELERATION := 7.0
+const GRAVITY := 9.8
+const Beach := preload("res://scripts/Beach.gd")
+const Ocean := preload("res://scripts/Ocean.gd")
+const Seabed := preload("res://scripts/FundoDoMar.gd")
+const Swim := preload("res://scripts/NatacaoArthur.gd")
+const Wading := preload("res://scripts/MarchaNaAgua.gd")
+
+@onready var model: Node3D = $Modelo
+@onready var animator: AnimationPlayer = $Modelo.find_child("AnimationPlayer", true, false)
+@onready var capsule: CollisionShape3D = $Colisao
+@onready var skeleton: Skeleton3D = $Modelo.find_child("Skeleton3D", true, false)
+
+var beach: Beach
+var ocean: Ocean
+var swimmer: Swim
+var wading: Wading
+var spawn := Vector3.ZERO
+var desired_yaw := PI
+var yaw_rate := 0.0
+var stealth: Furtividade
+const Furtividade := preload("res://scripts/FurtividadeArthur.gd")
+var gait: Gait
+var jump: JumpMotion
+var foot_support: FootSupport
+var stand: StandMotion
+var move_begun := false
+var lead_index := 0
+var pace := 0
+var running: bool:
+	get: return pace > 0
+var crouching := false
+var stance := 0.0
+var walking := false
+var previous_speed := 0.0
+var was_low := false
+var model_meshes: Array[MeshInstance3D] = []
+
+func _ready() -> void:
+	capsule.shape = capsule.shape.duplicate()
+	gait = Gait.new(skeleton, animator)
+	swimmer = Swim.new(gait)
+	stealth = Furtividade.new(gait)
+	jump = JumpMotion.new(gait, self)
+	foot_support = FootSupport.new(skeleton)
+	wading = Wading.new(gait, foot_support)
+	stand = StandMotion.new(gait, foot_support, stealth.hands)
+	response = Response.new(skeleton)
+	attention.configure(self)
+	foot_support.query.exclude = [get_rid()]
+	stealth.hands.query.exclude = [get_rid()]
+	for child: Node in model.find_children("*", "MeshInstance3D", true, false):
+		model_meshes.append(child as MeshInstance3D)
+		reset_mesh_shadow(child as MeshInstance3D, false)
+	foot_support.set_knee_mesh(model_meshes)
+	stealth.hands.set_hand_mesh(model_meshes)
+	hide()
+
+
+func setup(terrain: Beach, point: Vector2) -> void:
+	beach = terrain
+	spawn = Vector3(point.x, beach.surface(point) + 0.025, point.y)
+	global_position = spawn
+	model.rotation.y = desired_yaw
+
+
+func set_controlled(controlled: bool) -> void:
+	visible = controlled
+	if not controlled:
+		if swimmer.active:
+			exit_water()
+		if stand.active:
+			stand.active = false
+			crouching = true
+		jump.reset()
+		velocity = Vector3.ZERO
+		pace = 0
+		traction = Vector3.ZERO
+		yaw_rate = 0.0
+		response.sampled = false
+		walking = false
+		previous_speed = 0.0
+		move_begun = false
+		wading.reset()
+		foot_support.reset()
+
+
+func request_jump() -> void:
+	if not stand.active and not swimmer.active:
+		jump.requested = true
+
+
+func can_start_stand() -> bool:
+	return crouching and stance >= .99 and is_on_floor() and previous_speed <= .045 and (
+			jump.state == JumpMotion.State.GROUND and stealth.support_weight >= .95)
+
+
+func toggle_crouch() -> void:
+	if swimmer.active or stand.active or jump.state != JumpMotion.State.GROUND:
+		return
+	if not crouching:
+		crouching = true
+		pace = 0
+	elif can_start_stand() and can_stand():
+		stand.begin()
+		crouching = false
+
+
+func toggle_run() -> void:
+	if swimmer.active or crouching or stand.active:
+		return
+	pace = (pace + 1) % SPEEDS.size()
+
+
+func can_stand() -> bool:
+	var headroom := STANDING_HEIGHT - (capsule.shape as CapsuleShape3D).height
+	return headroom < .01 or not test_move(global_transform, Vector3.UP * headroom)
+
+
+func adjust_stance(delta: float) -> void:
+	var target := 1.0 if crouching else 0.0
+	if not crouching and not can_stand():
+		crouching = true
+		pace = 0
+		target = 1.0
+		stand.active = false
+	if stand.active:
+		stance = stand.advance(delta)
+	else:
+		var duration := stealth.enter.length if crouching else stealth.rise.length
+		if crouching and previous_speed < .05:
+			duration = maxf(duration, 1.40)
+		stance = move_toward(stance, target, delta / duration)
+	var height := lerpf(STANDING_HEIGHT, CROUCH_HEIGHT, smoothstep(0., 1., stance))
+	(capsule.shape as CapsuleShape3D).height = height
+	capsule.position.y = height * .5 + .001
+
+
+func eye_height() -> float:
+	if swimmer.active:
+		return .90
+	return lerpf(1.66, 1.38, smoothstep(0., 1., stance))
+
+
+func follow_height() -> float:
+	if swimmer.active:
+		return .62
+	return lerpf(1.24, 0.93, smoothstep(0., 1., stance))
+
+
+func set_first_person(enabled: bool) -> void:
+	for mesh: MeshInstance3D in model_meshes:
+		reset_mesh_shadow(mesh, enabled)
+
+
+func reset_mesh_shadow(mesh: MeshInstance3D, first_person: bool) -> void:
+	mesh.cast_shadow = (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	)
+
+
+func water_level(point: Vector2) -> float:
+	return ocean.surface(point) if ocean != null else Ocean.LEVEL
+
+
+func enter_water(submersion: float) -> void:
+	wading.reset()
+	swimmer.begin(submersion)
+	jump.reset()
+	foot_support.reset()
+	stand.active = false
+	crouching = false
+	stance = 0.
+	was_low = false
+	stealth.update(0., 0., 0., 0., Vector2.ZERO, false)
+	pace = 0
+	traction = Vector3.ZERO
+	walking = false
+	yaw_rate = 0.
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	(capsule.shape as CapsuleShape3D).height = Swim.CAPSULE_HEIGHT
+	capsule.position.y = Swim.CAPSULE_HEIGHT * .5 + .001
+
+
+func exit_water() -> void:
+	swimmer.active = false
+	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
+	velocity.y = minf(0., velocity.y)
+	previous_speed = velocity.slide(Vector3.UP).length()
+	foot_support.reset()
+	response.sampled = false
+
+
+func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
+	var immersion := 0.0
+	var water_point := Vector2(global_position.x, global_position.z)
+	if ocean != null:
+		var level := water_level(water_point)
+		var floor_y := beach.surface(water_point)
+		var depth := level - floor_y
+		var submersion := level - global_position.y
+		if swimmer.active and depth < .92:
+			exit_water()
+		elif not swimmer.active and depth > 1.15 and submersion > 1.02:
+			enter_water(submersion)
+		if swimmer.active:
+			swimmer.move(delta, self, direction, water_axis, lerpf(Ocean.LEVEL, level, .42), floor_y, Seabed.LIMIT)
+			var horizontal_motion := get_real_velocity().slide(Vector3.UP)
+			if horizontal_motion.length_squared() > .025:
+				desired_yaw = atan2(horizontal_motion.x, horizontal_motion.z)
+			model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-7.5 * delta))
+			swimmer.pose(delta, horizontal_motion.length(), get_real_velocity().y)
+			return
+		immersion = clampf(submersion, 0., maxf(0., depth))
+	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
+		foot_support.begin_crouch_step()
+	adjust_stance(delta)
+	var goal_speed: float = SPEEDS[pace]
+	var low := smoothstep(0., 1., stance)
+	var upright := not crouching and not stand.active and stance <= .001
+	var grounded_before := is_on_floor()
+	var can_wade := upright and grounded_before and jump.state == JumpMotion.State.GROUND and ocean != null
+	if can_wade:
+		wading.sample(delta, immersion)
+	else:
+		wading.reset()
+	var legacy_water := smoothstep(.48, 1.10, immersion)
+	var pace_limit := wading.regulate_speed(goal_speed) if can_wade else lerpf(goal_speed, CROUCH_SPEED, low) * lerpf(1.0, .55, legacy_water)
+	var desired := Vector3.ZERO if stand.active else direction * pace_limit
+	var from := global_position
+	var destination := global_position + desired * delta
+	var sample := Vector2(destination.x, destination.z)
+	if ocean == null and (not beach.contains(sample) or beach.surface(sample) < Ocean.LEVEL - .45):
+		desired = Vector3.ZERO
+
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	var takeoff := jump.before_move(delta, grounded_before, upright, horizontal.length(), GRAVITY)
+	var reversing := not desired.is_zero_approx() and horizontal.length() > .26 and horizontal.normalized().dot(desired.normalized()) < -.3
+	var accel := DECELERATION if desired.is_zero_approx() or reversing else ACCELERATION
+	var difference := desired-horizontal
+	accel *= lerpf(1.0,1.25,smoothstep(3.0, 6.5,horizontal.length()))
+	var commanded := (difference/delta).limit_length(accel)
+	traction = traction.move_toward(commanded,41.0*delta)
+	var advance := traction*delta
+	if difference.length_squared() < .00001 or (advance.dot(difference)>0.0 and advance.length_squared()>=difference.length_squared()):
+		horizontal = desired
+		traction = Vector3.ZERO
+	else:
+		horizontal += advance
+	if jump.take != null:
+		var momentum := Vector3(velocity.x, 0., velocity.z)
+		if takeoff > 0. and jump.take_style == 1:
+			momentum = (momentum * JumpMotion.WALK_TAKEOFF_BOOST).limit_length(JumpMotion.RUNNING_SPEED - .01)
+		if jump.take_style == 0 and jump.state == JumpMotion.State.PREPARE:
+			momentum = momentum.move_toward(Vector3.ZERO, DECELERATION * delta)
+		elif jump.state == JumpMotion.State.LAND:
+			var impact_drag := lerpf(2.4, 5.2, smoothstep(1.5, 5.5, jump.impact_speed))
+			momentum = momentum.move_toward(Vector3.ZERO, impact_drag * delta)
+		var steering := jump.steering_weight()
+		horizontal = momentum.lerp(horizontal, steering)
+		traction *= steering
+	elif jump.state == JumpMotion.State.FALL:
+		var momentum := Vector3(velocity.x, 0., velocity.z)
+		horizontal = momentum if desired.is_zero_approx() else momentum.move_toward(desired, 1.35 * delta)
+		traction = Vector3.ZERO
+	elif jump.state == JumpMotion.State.LAND:
+		var braking := lerpf(2.6, 7.8, smoothstep(2., 5.3, jump.impact_speed))
+		horizontal = Vector3(velocity.x, 0., velocity.z).move_toward(Vector3.ZERO, braking * delta)
+		traction = Vector3.ZERO
+	if can_wade and jump.state == JumpMotion.State.GROUND and wading.depth > Wading.MIN_WET:
+		horizontal = wading.resistance(horizontal, desired, ocean.wading_current(water_point), delta)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+	velocity.y = 0.0 if grounded_before else velocity.y - GRAVITY * delta
+	if takeoff > 0.:
+		velocity.y = takeoff
+		foot_support.reset()
+	var incoming := velocity.y
+	var snap := floor_snap_length
+	if not grounded_before or takeoff > 0.:
+		floor_snap_length = 0. if upright and (jump.state != JumpMotion.State.GROUND or incoming < -JumpMotion.FALL_SPEED) else snap
+	move_and_slide()
+	floor_snap_length = snap
+	jump.after_move(delta, self, grounded_before, incoming, upright, GRAVITY, foot_support)
+
+	var recovery_floor := Ocean.LEVEL - 2.3 if ocean == null else beach.surface(Vector2(global_position.x, global_position.z)) - 3.0
+	if global_position.y < recovery_floor:
+		global_position = spawn
+		jump.reset()
+		velocity = Vector3.ZERO
+		previous_speed = 0.
+		traction = Vector3.ZERO
+		yaw_rate = 0.0
+		response.sampled = false
+		gait.update(delta, 0., 0., low, 0., 0.)
+		wading.reset()
+		foot_support.reset()
+		move_begun = false
+		return
+
+	var actual := get_real_velocity()
+	var speed := Vector2(actual.x, actual.z).length()
+	if speed > 0.10:
+		desired_yaw = atan2(actual.x, actual.z)
+	var old_yaw := model.rotation.y
+	var remaining := angle_difference(old_yaw,desired_yaw)
+	var max_turn := lerpf(5.4,4.1,smoothstep(WALK_SPEED,RUN_SPEED,speed))
+	max_turn = lerpf(max_turn, 4.75, low)
+	var rate_goal := clampf(remaining * lerpf(10., 8.5, low), -max_turn, max_turn)
+	yaw_rate = move_toward(yaw_rate,rate_goal, lerpf(24., 18., low) * delta)
+	var yaw_step := yaw_rate*delta
+	if yaw_step*remaining >= 0. and absf(yaw_step)>=absf(remaining):
+		yaw_step = remaining
+		yaw_rate = 0.
+	model.rotation.y = old_yaw+yaw_step
+	var turned := angle_difference(old_yaw, model.rotation.y) / delta
+	var travel := global_position.distance_to(from)
+	walking = speed > .12 and is_on_floor()
+	if not desired.is_zero_approx() and not move_begun and previous_speed < .12 and gait.movement < .15:
+		gait.step_phase = 0.24 if lead_index == 0 else 0.74
+		lead_index = 1 - lead_index
+	move_begun = not desired.is_zero_approx() or speed > .17
+	attention.update(self,model,speed,delta)
+	response.measure(self,model,speed,attention,delta)
+	gait.repose.exertion = response.effort
+	gait.update(delta, travel if is_on_floor() else 0., speed if is_on_floor() else 0.,
+			0.0 if stand.active else low, turned, (speed - previous_speed) / delta)
+	response.pose(gait,self,model,attention,delta)
+	var grounded := is_on_floor()
+	if stand.active and grounded:
+		foot_support.update(delta, beach, gait.step_phase, 0., 0., false, true, true,
+				global_position.y, gait.stance_fraction, 0., 0.)
+		stand.pose(beach, delta)
+		if not stand.active:
+			stealth.update(delta, 0., 0., 0., attention.look, true)
+		was_low = false
+		previous_speed = speed
+		return
+	if stand.active:
+		stand.active = false
+		crouching = true
+		foot_support.reset()
+	stealth.update(delta, stance, speed if grounded else 0., travel if grounded else 0., attention.look, grounded)
+	var is_low := stance > 0.0
+	if is_low != was_low:
+		foot_support.reset()
+	was_low = is_low
+	if is_low:
+		foot_support.update_stealth(delta, beach, stealth.phase, stealth.locomotion,
+				grounded, low, stealth.contact_phases, stealth.STRIDE_SCALE, stealth.posture_drop, stealth.support_weight, stealth.lowering)
+		if stealth.support_weight > .001:
+			stealth.hands.rest_contacts(smoothstep(.12, 1.0, stealth.support_weight), beach)
+	elif jump.state == JumpMotion.State.GROUND or jump.uses_gait_support():
+		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, gait.running,
+				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight, gait.run_weight)
+	if can_wade and grounded and jump.state == JumpMotion.State.GROUND:
+		var distance := (global_position - from).slide(Vector3.UP).length()
+		wading.pose(delta, distance, actual, beach, ocean)
+	if not is_low and jump.state != JumpMotion.State.GROUND:
+		var jump_weight := jump.pose()
+		if grounded:
+			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
+	previous_speed = speed

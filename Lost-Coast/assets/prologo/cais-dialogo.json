@@ -1,0 +1,15 @@
+[
+  {"voz":"Iara","plano":"iara","tom":"seco","fala":"Seis meses amarrado. Tu nem veio tirar a água do porão, Arthur.","pausa":0.56},
+  {"voz":"Arthur","plano":"arthur","tom":"conversa","fala":"Eu tava no baixio. Se eu faltasse um dia, o patrão descontava dois do acerto.","pausa":0.42},
+  {"voz":"Iara","plano":"iara","tom":"seco","fala":"E dessa vez tu trouxe o quê de lá?","pausa":0.50},
+  {"voz":"Arthur","plano":"dois","tom":"conversa","fala":"Uma história. O Toledo jura que tem terra depois do banco. Os outros só baixaram a cabeça.","pausa":0.53},
+  {"voz":"Iara","plano":"iara","tom":"ironia","fala":"Toledo jurava que sabia nadar. Eu que puxei o homem do rio.","pausa":0.66},
+  {"voz":"Arthur","plano":"carta","tom":"baixo","fala":"Aí eu lembrei dessa dobra. Vira a carta, Iara.","pausa":0.48},
+  {"voz":"Iara","plano":"carta","tom":"conversa","fala":"Teu avô marcava aí até onde dava pra voltar. A lápis, pra apagar na outra maré.","pausa":0.46},
+  {"voz":"Arthur","plano":"carta","tom":"baixo","fala":"Olha o verso. De dobrar tanto, ficou marcado dos dois lados.","pausa":0.58},
+  {"voz":"Iara","plano":"carta","tom":"aviso","fala":"Tô vendo. Daqui pra frente… papel em branco.","pausa":0.80},
+  {"voz":"Arthur","plano":"arthur","tom":"confissao","fala":"Faz nove anos que eu acordo no escuro pra cavar onde mandam. Hoje… sou eu que vou escolher pra onde vou.","pausa":0.72},
+  {"voz":"Iara","plano":"dois","tom":"aviso","fala":"Então escolhe a volta também. Se as cegonhas vierem de frente, Arthur, vira junto. Elas sentem o vento primeiro.","pausa":0.58},
+  {"voz":"Arthur","plano":"arthur","tom":"conversa","fala":"Eu volto antes da janta.","pausa":0.58},
+  {"voz":"Iara","plano":"chave","tom":"baixo","fala":"Não promete hora. Me traz a mala. Se molhar, gira a chave devagar.","pausa":1.15}
+]
