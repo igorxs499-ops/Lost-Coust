@@ -42,7 +42,7 @@ func _init(base: Gait, support: Support) -> void:
 	feet = support
 	rig = gait.skeleton
 	for side in [".L", ".R"]:
-		for part in ["UpperArm", "Forearm", "Hand"]:
+		for part in ["Clavicle", "UpperArm", "Forearm", "Hand"]:
 			var bone := rig.find_bone(part + side)
 			arm_bones.append(bone)
 			arm_axes.append(rig.get_bone_global_rest(bone).basis.orthonormalized().inverse())
@@ -121,7 +121,7 @@ func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: O
 	if entering:
 		phase = gait.step_phase
 	phase = fposmod(phase + travel / stride, 1.)
-	pose_torso(effort, wet_weight)
+	pose_torso(effort, wet_weight, speed)
 
 	var world := rig.global_transform
 	var inverse := world.affine_inverse()
@@ -160,34 +160,53 @@ func move_pelvis(offset: Vector3) -> void:
 	rig.set_bone_pose_position(gait.hips, rig.get_bone_pose_position(gait.hips) + correction)
 
 
-func pose_torso(effort: float, blend: float) -> void:
-	var balance := sin(TAU * phase - .42)
-	var shoulder_lag := sin(TAU * phase - .77)
-	var compression := .5 + .5 * cos(2. * TAU * (phase - .045))
+func support_load(p: float) -> float:
+	return smoothstep(.015, .23, p) * (1. - smoothstep(duty - .21, duty - .025, p))
+
+
+func pose_torso(effort: float, blend: float, speed: float) -> void:
+	# Shift onto the stance foot, then let the rib cage follow. This keeps
+	# the upper body in time with the same contacts used by the leg solver.
+	var load_side := support_load(phase) - support_load(fposmod(phase + .5, 1.))
+	var chest_phase := fposmod(phase - .062, 1.)
+	var chest_side := support_load(chest_phase) - support_load(fposmod(chest_phase + .5, 1.))
+	var step_time := fposmod(phase, .5)
+	var receive := smoothstep(.0, .085, step_time) * (1. - smoothstep(.095, .24, step_time))
+	var push := smoothstep(.19, .34, step_time) * (1. - smoothstep(.34, .49, step_time))
+	var movement := smoothstep(.055, .49, speed)
+	var rhythm := movement * blend
+	var hip_turn := cos(TAU * (phase - .075))
+	var shoulder_turn := cos(TAU * (phase - .14))
 	var standing := gait.rest[gait.hips]
-	var height := .023 + .017 * effort + .013 * compression
-	var lateral := .026 * balance
-	var water_pelvis := standing + Vector3(lateral, -height, .012 + .014 * effort)
+	var height := .027 + .017 * effort + movement * (.024 * receive - .011 * push)
+	var lateral := lerpf(.033, .045, effort) * load_side * movement
+	var advance := .010 + .014 * effort + movement * (.011 * receive - .005 * push)
+	var water_pelvis := standing + Vector3(lateral, -height, advance)
 	rig.set_bone_pose_position(gait.hips, rig.get_bone_pose_position(gait.hips).lerp(water_pelvis, blend))
 
-	for bone in [gait.spine, gait.chest, gait.head]:
+	for bone in [gait.hips, gait.spine, gait.chest, gait.head]:
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(gait.repose.rotations[bone], blend))
-	gait.rotate_spine(gait.hips, -.012 * compression * blend, balance * .045 * blend, -balance * .015 * blend)
-	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort) * blend, -shoulder_lag * .024 * blend, -balance * .020 * blend)
-	gait.rotate_spine(gait.chest, deg_to_rad(1.7 + 2.8 * effort) * blend, -shoulder_lag * .096 * blend, shoulder_lag * .037 * blend)
-	gait.rotate_spine(gait.head, deg_to_rad(-3.5 - 2.8 * effort) * blend, balance * .02 * blend, 0.)
+	var flex := (.045 * receive - .022 * push) * rhythm
+	gait.rotate_spine(gait.hips, -.013 * receive * rhythm, .057 * hip_turn * rhythm, -.020 * load_side * rhythm)
+	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort) * blend + .59 * flex,
+			-.039 * shoulder_turn * rhythm, -.025 * chest_side * rhythm)
+	gait.rotate_spine(gait.chest, deg_to_rad(1.7 + 2.8 * effort) * blend + .58 * flex,
+			-.133 * shoulder_turn * rhythm, -.029 * chest_side * rhythm)
+	gait.rotate_spine(gait.head, deg_to_rad(-3.5 - 2.8 * effort) * blend - .53 * flex,
+			.062 * shoulder_turn * rhythm, .039 * chest_side * rhythm)
+
 	for i in arm_bones.size():
 		var bone := arm_bones[i]
-		var side := 1. if i < 3 else -1.
-		# The elbow and wrist follow the shoulder a little later in the stride.
-		var joint := i % 3
-		var cycle := TAU * phase + .37 - .31 * joint
-		var swing := side * (sin(cycle) + .10 * sin(cycle * 2. + .4))
+		var side := 1. if i < 4 else -1.
+		var joint := i % 4
+		var cycle := TAU * phase - .14 - .29 * joint
+		var swing := side * (cos(cycle) + .08 * sin(cycle * 2. + .4)) * movement
 		var degrees := Vector3.ZERO
 		match joint:
-			0: degrees = Vector3(-3.2 + swing * lerpf(14., 10., effort), side * .7, side * (3.8 + 3.8 * effort - 1.4 * swing))
-			1: degrees = Vector3(-8.0 - 8.8 * effort - 5.7 * swing, side * (1.8 + .7 * swing), 0.)
-			2: degrees = Vector3(1.2 + 2.2 * swing, side * 1.0, -side * 1.6)
+			0: degrees = Vector3(.9 * swing, -1.9 * side * swing, side * (1.3 - 1.5 * swing))
+			1: degrees = Vector3(-3.2 + swing * lerpf(16., 12., effort), side * .7, side * (4.1 + 2.9 * effort + 1.7 * swing))
+			2: degrees = Vector3(-8.0 - 7.8 * effort - 6.2 * swing, side * (1.8 + .7 * swing), 0.)
+			3: degrees = Vector3(1.2 + 2.2 * swing, side * 1.0, -side * 1.6)
 		var axes := arm_axes[i]
 		var offset := axes * Basis.from_euler(degrees * (PI / 180.)) * axes.inverse()
 		var water_arm := gait.repose.rotations[bone] * offset.get_rotation_quaternion()
