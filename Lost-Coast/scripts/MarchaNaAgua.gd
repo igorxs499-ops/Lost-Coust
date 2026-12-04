@@ -162,6 +162,7 @@ func move_pelvis(offset: Vector3) -> void:
 
 func pose_torso(effort: float, blend: float) -> void:
 	var balance := sin(TAU * phase - .42)
+	var shoulder_lag := sin(TAU * phase - .77)
 	var compression := .5 + .5 * cos(2. * TAU * (phase - .045))
 	var standing := gait.rest[gait.hips]
 	var height := .023 + .017 * effort + .013 * compression
@@ -171,8 +172,9 @@ func pose_torso(effort: float, blend: float) -> void:
 
 	for bone in [gait.spine, gait.chest, gait.head]:
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(gait.repose.rotations[bone], blend))
-	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort) * blend, balance * .030 * blend, -balance * .025 * blend)
-	gait.rotate_spine(gait.chest, deg_to_rad(1.7 + 2.8 * effort) * blend, -balance * .095 * blend, balance * .030 * blend)
+	gait.rotate_spine(gait.hips, -.012 * compression * blend, balance * .045 * blend, -balance * .015 * blend)
+	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort) * blend, -shoulder_lag * .024 * blend, -balance * .020 * blend)
+	gait.rotate_spine(gait.chest, deg_to_rad(1.7 + 2.8 * effort) * blend, -shoulder_lag * .096 * blend, shoulder_lag * .037 * blend)
 	gait.rotate_spine(gait.head, deg_to_rad(-3.5 - 2.8 * effort) * blend, balance * .02 * blend, 0.)
 	for i in arm_bones.size():
 		var bone := arm_bones[i]

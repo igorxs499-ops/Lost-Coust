@@ -5,6 +5,8 @@ const RUN_SPEED := 5.13
 const WALK_STRIDE := 1.49
 const RUN_STRIDE := 2.43199
 const CROUCH_STRIDE := 1.06
+const WALK_SUPPORT := .61
+const RUN_SUPPORT := .30
 
 class Clip:
 	var length := 1.0
@@ -18,7 +20,9 @@ var neutral_rotations: Array[Quaternion] = []
 var walk: Clip
 var run: Clip
 var run_weight := 0.0
-var stance_fraction := .61
+var stance_fraction := WALK_SUPPORT
+var transition_weight := 0.0
+var leg_side := PackedInt32Array()
 const Repose := preload("res://scripts/RepousoArthur.gd")
 var repose: Repose
 var relaxed_run_bones := PackedInt32Array()
@@ -45,14 +49,21 @@ func _init(skel: Skeleton3D, player: AnimationPlayer) -> void:
 	chest = skel.find_bone("Chest")
 	spine = skel.find_bone("Spine")
 	head = skel.find_bone("Head")
+	leg_side.resize(skel.get_bone_count())
+	leg_side.fill(-1)
 	for side in [".L", ".R"]:
+		var index := 0 if side == ".L" else 1
+		for name in ["Thigh", "Shin", "Foot", "Toe", "ThighTwist", "ShinTwist"]:
+			var leg_bone := skel.find_bone(name + side)
+			if leg_bone >= 0:
+				leg_side[leg_bone] = index
 		arms.append(skel.find_bone("UpperArm" + side))
 		for part in ["Clavicle", "Fingers", "Fingertips", "Thumb", "ThumbTip"]:
 			relaxed_run_bones.append(skel.find_bone(part + side))
 	for index in skel.get_bone_count():
 		rest.append(skel.get_bone_pose_position(index))
 		neutral_rotations.append(skel.get_bone_pose_rotation(index))
-	for index: int in [spine, chest, head]:
+	for index: int in [hips, spine, chest, head]:
 		var basis := skel.get_bone_global_rest(index).basis.inverse()
 		axis_x[index] = (basis * Vector3.RIGHT).normalized()
 		axis_y[index] = (basis * Vector3.UP).normalized()
@@ -147,7 +158,23 @@ func rotate_spine(bone: int, pitch: float, turn: float, lean: float) -> void:
 	skeleton.set_bone_pose_rotation(bone, q.normalized())
 
 
-func update(delta: float, distance: float, speed: float, crouch: float, turn_rate: float, acceleration: float) -> void:
+# Remap one leg at a time: the walk has double support and the run has
+# flight, so a single phase curve cannot match both feet. The common
+# tangent keeps the ankle speed continuous at contact and release.
+static func match_support(p: float, common: float, captured: float) -> float:
+	var tangent := minf(captured / common, (1. - captured) / (1. - common))
+	var loading := p <= common
+	var span := common if loading else 1. - common
+	var gain := captured if loading else 1. - captured
+	var t := p / common if loading else (p - common) / span
+	var t2 := t * t
+	var eased := (3. - 2. * t) * t2
+	var offset := 0. if loading else captured
+	return offset + gain * eased + tangent * span * (2. * t2 * t - 3. * t2 + t)
+
+
+func update(delta: float, distance: float, speed: float, crouch: float, turn_rate: float,
+		acceleration: float, grounded_pace_change := false) -> void:
 	repose.update(delta)
 	var move_target := smoothstep(0.02, 0.62, speed)
 	var run_target := smoothstep(WALK_SPEED + .04, 3.0,speed) * (1.0 - crouch)
@@ -155,7 +182,8 @@ func update(delta: float, distance: float, speed: float, crouch: float, turn_rat
 	running = lerpf(running, run_target, 1.0 - exp(-delta * 8.5))
 	var blend_rate := 1.-exp(-delta*10.)
 	run_weight = lerpf(run_weight,smoothstep(WALK_SPEED + .04, RUN_SPEED, speed)*(1.-crouch),blend_rate)
-	stance_fraction = lerpf(.61, .30, run_weight)
+	stance_fraction = lerpf(WALK_SUPPORT, RUN_SUPPORT, run_weight)
+	transition_weight = movement * smoothstep(.012, .33, run_weight) * (1. - smoothstep(.67, .988, run_weight)) if grounded_pace_change else 0.
 	banking = lerpf(banking, clampf(turn_rate * speed * .075, -0.34, 0.34), 1.0 - exp(-delta * 9.0))
 	effort = lerpf(effort, clampf(acceleration * .025, -0.14, 0.18), 1.0 - exp(-delta * 9.0))
 
@@ -168,12 +196,22 @@ func update(delta: float, distance: float, speed: float, crouch: float, turn_rat
 	# The travel on the ground advances the next step.
 	step_phase = fposmod(step_phase + distance / stride, 1.0)
 
+	var walk_phases := Vector2(step_phase, step_phase)
+	var run_phases := walk_phases
+	if transition_weight > .001:
+		for side in 2:
+			var shift := side * .5
+			var p := fposmod(step_phase + shift, 1.)
+			walk_phases[side] = fposmod(lerpf(p, match_support(p, stance_fraction, WALK_SUPPORT), transition_weight) - shift, 1.)
+			run_phases[side] = fposmod(lerpf(p, match_support(p, stance_fraction, RUN_SUPPORT), transition_weight) - shift, 1.)
+
 	for bone in skeleton.get_bone_count():
 		var base := repose.rotations[bone]
 		if movement > .001:
-			var step := clip_rotation(walk, bone, step_phase)
+			var side := leg_side[bone]
+			var step := clip_rotation(walk, bone, walk_phases[side] if side >= 0 else step_phase)
 			if run_weight > .001:
-				var run_rotation := clip_rotation(run, bone, step_phase)
+				var run_rotation := clip_rotation(run, bone, run_phases[side] if side >= 0 else step_phase)
 				if bone in relaxed_run_bones:
 					run_rotation = run_rotation.slerp(repose.rotations[bone], .17)
 				step = step.slerp(run_rotation, run_weight)
@@ -194,6 +232,8 @@ func update(delta: float, distance: float, speed: float, crouch: float, turn_rat
 	rotate_spine(spine, effort * .38 + .009 * run_mix, banking * .13, banking * lerpf(.24, -.34, run_mix))
 	rotate_spine(chest, effort * .34, banking * .26, banking * lerpf(.33, -.16, run_mix))
 	rotate_spine(head, -effort * .25 - .007 * run_mix, -banking * .19, banking * lerpf(-.24, .43, run_mix))
+	if transition_weight > .001:
+		pose_weight_transfer(loading)
 
 	# Carry the arms just outside the hips throughout the swing. A fixed
 	# shoulder offset preserves the wrist trajectory through the mid-stride.
@@ -204,3 +244,18 @@ func update(delta: float, distance: float, speed: float, crouch: float, turn_rat
 		var parent := skeleton.get_bone_parent(arms[i])
 		var local := skeleton.get_bone_global_pose(parent).basis.orthonormalized().inverse() * shoulder.basis.orthonormalized()
 		skeleton.set_bone_pose_rotation(arms[i], local.get_rotation_quaternion().normalized())
+
+
+func pose_weight_transfer(loading: float) -> void:
+	var cycle := TAU * step_phase
+	var load_side := sin(cycle + .31)
+	var shoulder_lag := sin(cycle - .44)
+	var pitch := clampf(effort * .28 + .022, -.024, .060)
+	var position := skeleton.get_bone_pose_position(hips)
+	position.x += .014 * load_side * transition_weight
+	position.y -= .009 * loading * transition_weight
+	skeleton.set_bone_pose_position(hips, position)
+	rotate_spine(hips, 0., .040 * load_side * transition_weight, -.020 * load_side * transition_weight)
+	rotate_spine(spine, pitch * transition_weight, -.028 * shoulder_lag * transition_weight, .014 * load_side * transition_weight)
+	rotate_spine(chest, pitch * .40 * transition_weight, -.076 * shoulder_lag * transition_weight, .017 * shoulder_lag * transition_weight)
+	rotate_spine(head, -pitch * .55 * transition_weight, .04 * shoulder_lag * transition_weight, 0.)

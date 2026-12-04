@@ -1,12 +1,12 @@
 # Lost Coast
 
-## Versão 1.93
+## Versão 1.94
 
-O Arthur apoia o pé no fundo, levanta menos os joelhos e ajusta a inclinação do tronco conforme a profundidade. A corrente desloca os respingos e as ondulações das passadas. Nas áreas rasas, a superfície refrata a areia e as partes submersas do personagem.
+Arthur transfere o peso progressivamente ao passar da caminhada para a corrida e ao voltar a andar. O apoio de cada pé acompanha a mudança de passada. O quadril e o peito respondem em momentos diferentes durante a troca e na caminhada em água rasa.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-193/Lost-Coast-1.93-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-194/Lost-Coast-1.94-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo com a caminhada de frente, de perfil e de costas](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-193/Arthur-aguas-rasas-1.93.mp4)
+- [Vídeo da transição entre caminhada e corrida](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-194/Arthur-transicao-andar-correr-1.94.mp4)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

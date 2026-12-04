@@ -345,10 +345,12 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	attention.update(self,model,speed,delta)
 	response.measure(self,model,speed,attention,delta)
 	gait.repose.exertion = response.effort
-	gait.update(delta, travel if is_on_floor() else 0., speed if is_on_floor() else 0.,
-			0.0 if stand.active else low, turned, (speed - previous_speed) / delta)
-	response.pose(gait,self,model,attention,delta)
 	var grounded := is_on_floor()
+	var dry_transfer := upright and grounded and jump.state == JumpMotion.State.GROUND and (
+			immersion <= Wading.MIN_WET and wading.depth <= Wading.MIN_WET and wading.weight <= .002)
+	gait.update(delta, travel if grounded else 0., speed if grounded else 0.,
+			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer)
+	response.pose(gait,self,model,attention,delta)
 	if stand.active and grounded:
 		foot_support.update(delta, beach, gait.step_phase, 0., 0., false, true, true,
 				global_position.y, gait.stance_fraction, 0., 0.)
@@ -373,7 +375,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if stealth.support_weight > .001:
 			stealth.hands.rest_contacts(smoothstep(.12, 1.0, stealth.support_weight), beach)
 	elif jump.state == JumpMotion.State.GROUND or jump.uses_gait_support():
-		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, gait.running,
+		var run_support := lerpf(gait.running, gait.run_weight, gait.transition_weight)
+		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, run_support,
 				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight, gait.run_weight)
 	if can_wade and grounded and jump.state == JumpMotion.State.GROUND:
 		var distance := (global_position - from).slide(Vector3.UP).length()
