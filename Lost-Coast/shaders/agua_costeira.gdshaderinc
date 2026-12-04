@@ -1,6 +1,7 @@
 #include "res://shaders/waves.gdshaderinc"
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/coast.gdshaderinc"
+#include "res://shaders/marcha_na_agua.gdshaderinc"
 uniform sampler2D seabed : filter_nearest, repeat_disable;
 uniform sampler2D offshore_bed : filter_linear, repeat_disable;
 uniform bool offshore_enabled = false;
@@ -130,8 +131,34 @@ vec2 noise_gradient(vec2 p) {
 	return du*vec2(mix(b-a,d-c,u.y),mix(c-a,d-b,u.x));
 }
 
+// Both surface materials use the same boundary. Transmission is already
+// faded out before it, so the opaque offshore surface meets the lens seamlessly.
+bool shallow_lens(float depth, float meters) {
+	return depth < 2.10 && meters < 32.0;
+}
+
+#ifdef COAST_REFRACTION
+uniform sampler2D coast_screen : hint_screen_texture, filter_linear, repeat_disable;
+uniform sampler2D coast_depth : hint_depth_texture, filter_nearest, repeat_disable;
+
+vec3 coastal_view_point(vec2 uv, mat4 inverse_projection) {
+	float z = texture(coast_depth, uv).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 clip = vec3(uv, z) * 2.0 - 1.0;
+#else
+	vec3 clip = vec3(uv * 2.0 - 1.0, z);
+#endif
+	vec4 view = inverse_projection * vec4(clip, 1.0);
+	return view.xyz / max(abs(view.w), .00001);
+}
+#endif
+
 void fragment() {
 	vec2 p=water_pos.xz;
+	float water_meters=distance(CAMERA_POSITION_WORLD,water_pos);
+#ifdef SHALLOW_LENS
+	if (water_meters >= 32.0) { discard; }
+#endif
 	float floor_y=terrain_height(p);
 	float depth=water_pos.y-floor_y;
 #ifndef SWASH_FILM
@@ -161,7 +188,13 @@ void fragment() {
 	// Hand off the thinnest part to the translucent shoreline mesh.
 	if (in_swash && from_edge < mix(-.10,1.10,smoothstep(.982,.994,coast))) { discard; }
 #endif
-	float water_meters=distance(CAMERA_POSITION_WORLD,water_pos);
+#ifndef SWASH_FILM
+#ifdef SHALLOW_LENS
+	if (!shallow_lens(depth, water_meters)) { discard; }
+#else
+	if (FRONT_FACING && shallow_lens(depth, water_meters)) { discard; }
+#endif
+#endif
 	float footprint=length(fwidth(p));
 	float swell_weight=mix(1.0,.08+.17*smoothstep(.10,1.5,depth),coast);
 	float visible_swell=(1.0-smoothstep(35.0,107.0,water_meters))*(1.0-smoothstep(.17,.72,footprint));
@@ -193,6 +226,11 @@ void fragment() {
 		}
 	}
 
+	vec2 wake_distance = p - wading_body.xy;
+	if (wading_active && water_meters < 25.0 && depth < 1.8 && dot(wake_distance, wake_distance) < 40.0) {
+		slope += wading_slope(p, depth) * (1.0 - smoothstep(13.0, 25.0, water_meters))
+				* (1.0 - smoothstep(1.24, 1.8, depth));
+	}
 	vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
 	vec3 view_dir=normalize(CAMERA_POSITION_WORLD-water_pos);
 	float grazing=1.0-max(dot(n,view_dir),0.0);
@@ -226,6 +264,33 @@ void fragment() {
 	water_light*=mix(vec3(.51,.58,.69),vec3(1.),cloud_solar_transmission);
 	vec3 seabed_color=(sand*mix(vec3(.68,.79,.91),sun_tint.rgb,.38+sun_strength*.34)*transmission+
 		forward_scatter*(1.-transmission))*water_light;
+#ifdef COAST_REFRACTION
+	float clear_weight = .77 * (1.0 - smoothstep(.52, 1.76, depth))
+			* (1.0 - smoothstep(12.0, 30.0, water_meters));
+	if (clear_weight > .002) {
+		// Shift the visible bottom by a few pixels along the refracted ray.
+		// Depth checks keep dry figures and the far bank out of that sample.
+		vec2 screen_slope = (mat3(VIEW_MATRIX) * (n - vec3(0.0, 1.0, 0.0))).xy;
+		vec2 offset = screen_slope * (.036 * min(path, 1.8)) / max(1.5, water_meters);
+		offset = clamp(offset, -vec2(.008, .012), vec2(.008, .012));
+		vec2 selected = clamp(SCREEN_UV - offset, vec2(.002), vec2(.998));
+		vec3 original = coastal_view_point(SCREEN_UV, INV_PROJECTION_MATRIX);
+		vec3 bent = coastal_view_point(selected, INV_PROJECTION_MATRIX);
+		float bent_y = (INV_VIEW_MATRIX * vec4(bent, 1.0)).y;
+		if (bent.z > VERTEX.z - .018 || bent_y > water_pos.y + .055) {
+			selected = SCREEN_UV;
+		}
+		float thickness = clamp(VERTEX.z - original.z, 0.0, 7.0);
+		float valid = smoothstep(.006, .048, thickness) * (1.0 - smoothstep(3.7, 7.0, thickness));
+		vec3 view_through = texture(coast_screen, selected).rgb;
+		float optical_path = min(path, thickness + .065);
+		vec3 real_transmission = exp(-vec3(1.02, .47, .27) * optical_path);
+		float scatter = 1.0 - exp(-.72 * optical_path);
+		vec3 refracted_bottom = view_through * real_transmission
+				+ forward_scatter * scatter * (.75 + .25 * water_light);
+		seabed_color = mix(seabed_color, refracted_bottom, clear_weight * valid);
+	}
+#endif
 	vec3 water=mix(seabed_color,sky,fresnel);
 	vec3 half_dir=normalize(view_dir+sun_direction);
 	float highlight=max(dot(n,half_dir),0.0);

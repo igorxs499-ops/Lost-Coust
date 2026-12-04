@@ -219,6 +219,26 @@ func build_ocean() -> void :
 	sea_surface_material = surface.material_override as ShaderMaterial
 	surface.custom_aabb = AABB(Vector3(-1300.0, -4.0, -1300.0), Vector3(2600.0, 9.0, 2600.0))
 
+	# Share the mesh with a near-water screen-reading pass. The main surface
+	# keeps writing the offshore surface and the underside before transparencies.
+	var lens := MeshInstance3D.new()
+	lens.name = "RefracaoCosteira"
+	lens.mesh = surface.mesh
+	lens.custom_aabb = surface.custom_aabb
+	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var lens_material := sea_surface_material.duplicate() as ShaderMaterial
+	lens_material.shader = preload("res://shaders/lente_costeira.gdshader")
+	lens_material.render_priority = -4
+	lens_material.set_shader_parameter("seabed", beach.texture_map)
+	lens_material.set_shader_parameter("offshore_bed", seabed.depth_texture)
+	lens_material.set_shader_parameter("offshore_enabled", true)
+	lens_material.set_shader_parameter("offshore_limit", Seabed.LIMIT)
+	lens.material_override = lens_material
+	ocean.add_child(lens)
+	lens.position = surface.position
+	day_cycle.register_water(lens_material)
+	ocean.register(lens_material)
+
 
 	var xs:= PackedFloat32Array()
 	var zs:= PackedFloat32Array()

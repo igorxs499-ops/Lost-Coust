@@ -259,6 +259,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var accel := DECELERATION if desired.is_zero_approx() or reversing else ACCELERATION
 	var difference := desired-horizontal
 	accel *= lerpf(1.0,1.25,smoothstep(3.0, 6.5,horizontal.length()))
+	if can_wade and not reversing and not desired.is_zero_approx() and desired.length_squared() > horizontal.length_squared():
+		accel *= wading.traction_scale()
 	var commanded := (difference/delta).limit_length(accel)
 	traction = traction.move_toward(commanded,41.0*delta)
 	var advance := traction*delta

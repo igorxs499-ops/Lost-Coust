@@ -20,7 +20,8 @@ class Step:
 	var previous_phase := 0.0
 	var initialized := false
 	var splashed := false
-	var previous_sole := INF
+	var previous_sole := Vector3.ZERO
+	var has_sole := false
 
 var gait: Gait
 var feet: Support
@@ -57,7 +58,7 @@ func reset() -> void:
 func clear_steps() -> void:
 	for step in steps:
 		step.initialized = false
-		step.previous_sole = INF
+		step.has_sole = false
 
 
 static func speed_fraction(immersion: float) -> float:
@@ -83,7 +84,7 @@ func regulate_speed(dry_speed: float) -> float:
 # drag relative to the current with a stable implicit step.
 func resistance(horizontal: Vector3, target: Vector3, current: Vector3, delta: float) -> Vector3:
 	var wet := smoothstep(MIN_WET, .18, depth)
-	var frontal_area := (.24 * depth + .12 * maxf(0., depth - .55)) * wet
+	var frontal_area := (.27 * depth + .18 * maxf(0., depth - .48)) * wet
 	var drag := .5 * Ocean.DENSITY * DRAG_COEFFICIENT * frontal_area / MASS
 	var flow := current.slide(Vector3.UP) * .23
 	var relative := horizontal - flow
@@ -97,6 +98,10 @@ func resistance(horizontal: Vector3, target: Vector3, current: Vector3, delta: f
 	if target.is_zero_approx():
 		result = result.limit_length(horizontal.length())
 	return result
+
+
+func traction_scale() -> float:
+	return 1.0 - .34 * smoothstep(.055, 1.06, depth)
 
 
 func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: Ocean) -> void:
@@ -122,6 +127,7 @@ func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: O
 	var inverse := world.affine_inverse()
 	var yaw := world.basis.get_euler().y
 	var root_position := world.origin
+	ocean.wading_wake(Vector2(root_position.x, root_position.z), velocity, depth, weight)
 	var targets: Array[Transform3D] = []
 	var required_drop := 0.
 	for i in steps.size():
@@ -145,7 +151,7 @@ func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: O
 		feet.solve(foot, inverse * target.origin, inverse.basis * target.basis, 1. - wet_weight)
 		var toes := rig.get_bone_rest(foot.toe).basis.get_rotation_quaternion()
 		rig.set_bone_pose_rotation(foot.toe, rig.get_bone_pose_rotation(foot.toe).slerp(toes, wet_weight))
-		step_effect(i, velocity, weight, beach, ocean)
+		step_effect(i, delta, velocity, beach, ocean)
 
 
 func move_pelvis(offset: Vector3) -> void:
@@ -165,18 +171,21 @@ func pose_torso(effort: float, blend: float) -> void:
 
 	for bone in [gait.spine, gait.chest, gait.head]:
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(gait.repose.rotations[bone], blend))
-	gait.rotate_spine(gait.spine, deg_to_rad(4. + 5. * effort) * blend, balance * .030 * blend, -balance * .025 * blend)
-	gait.rotate_spine(gait.chest, deg_to_rad(2. + 2. * effort) * blend, -balance * .095 * blend, balance * .030 * blend)
-	gait.rotate_spine(gait.head, deg_to_rad(-4. - 2. * effort) * blend, balance * .02 * blend, 0.)
+	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort) * blend, balance * .030 * blend, -balance * .025 * blend)
+	gait.rotate_spine(gait.chest, deg_to_rad(1.7 + 2.8 * effort) * blend, -balance * .095 * blend, balance * .030 * blend)
+	gait.rotate_spine(gait.head, deg_to_rad(-3.5 - 2.8 * effort) * blend, balance * .02 * blend, 0.)
 	for i in arm_bones.size():
 		var bone := arm_bones[i]
 		var side := 1. if i < 3 else -1.
-		var swing := side * sin(TAU * phase + .42)
+		# The elbow and wrist follow the shoulder a little later in the stride.
+		var joint := i % 3
+		var cycle := TAU * phase + .37 - .31 * joint
+		var swing := side * (sin(cycle) + .10 * sin(cycle * 2. + .4))
 		var degrees := Vector3.ZERO
-		match i % 3:
-			0: degrees = Vector3(-4. + swing * lerpf(15., 10., effort), 0., side * (6. + 5. * effort))
-			1: degrees = Vector3(-10. - 12. * effort - 6. * swing, side * 3., 0.)
-			2: degrees = Vector3(2. + 4. * swing, side * 2., -side * 3.)
+		match joint:
+			0: degrees = Vector3(-3.2 + swing * lerpf(14., 10., effort), side * .7, side * (3.8 + 3.8 * effort - 1.4 * swing))
+			1: degrees = Vector3(-8.0 - 8.8 * effort - 5.7 * swing, side * (1.8 + .7 * swing), 0.)
+			2: degrees = Vector3(1.2 + 2.2 * swing, side * 1.0, -side * 1.6)
 		var axes := arm_axes[i]
 		var offset := axes * Basis.from_euler(degrees * (PI / 180.)) * axes.inverse()
 		var water_arm := gait.repose.rotations[bone] * offset.get_rotation_quaternion()
@@ -202,7 +211,7 @@ func foot_target(index: int, p: float, effort: float, speed: float, yaw: float,
 		step.departure = ankle.origin
 		step.landing = landing
 		step.heading = yaw
-		step.previous_sole = INF
+		step.has_sole = false
 		step.splashed = true
 	elif moving and step.previous_phase < duty:
 		step.departure = step.anchor
@@ -220,7 +229,7 @@ func foot_target(index: int, p: float, effort: float, speed: float, yaw: float,
 	if moving:
 		var sweep := smoothstep(0., 1., progressed)
 		point = step.departure.lerp(step.landing, sweep)
-		lift = pow(sin(PI * progressed), 1.5) * lerpf(.085, .245, effort) * smoothstep(.045, .50, speed)
+		lift = pow(sin(PI * progressed), 1.5) * lerpf(.079, .214, effort) * smoothstep(.045, .50, speed)
 		pitch = lerpf(.22, -.17, smoothstep(.02, .76, progressed)) + .15 * smoothstep(.83, 1., progressed)
 	else:
 		pitch = -.02 * (1. - smoothstep(0., .13, p)) + .22 * smoothstep(duty - .13, duty, p)
@@ -244,21 +253,33 @@ func foot_target(index: int, p: float, effort: float, speed: float, yaw: float,
 	return Transform3D(rotation, point)
 
 
-func step_effect(index: int, velocity: Vector3, blend: float, beach: Beach, ocean: Ocean) -> void:
+func step_effect(index: int, delta: float, velocity: Vector3, beach: Beach, ocean: Ocean) -> void:
 	var step := steps[index]
 	var foot := feet.feet[index]
 	var world := rig.global_transform
-	var ankle := world * rig.get_bone_global_pose(foot.ankle)
 	var toe := (world * rig.get_bone_global_pose(foot.toe)) * foot.tip_local
-	var heel := ankle * foot.heel_local
-	var point := Vector2(ankle.origin.x, ankle.origin.z)
+	var heel := (world * rig.get_bone_global_pose(foot.ankle)) * foot.heel_local
+	var sole := heel.lerp(toe, .55)
+	sole.y = minf(heel.y, toe.y)
+	var prior := step.previous_sole
+	step.previous_sole = sole
+	if not step.has_sole:
+		step.has_sole = true
+		return
+	if step.splashed or weight < .16 or velocity.slide(Vector3.UP).length_squared() < .0324:
+		return
+
+	var p := step.previous_phase
+	var planting := p < .13
+	var descending := p >= lerpf(duty, 1., .53) and prior.y > sole.y + .001
+	if not planting and not descending:
+		return
+	var point := Vector2(sole.x, sole.z)
 	var surface := ocean.surface(point)
-	var cover := surface - minf(toe.y, heel.y)
-	var water_column := surface - beach.surface(point)
-	var entry := step.previous_sole < 0. and cover >= 0.
-	var plant := step.previous_phase < .12 and cover > -.012
-	if not step.splashed and blend > .25 and water_column > MIN_WET and velocity.slide(Vector3.UP).length_squared() > .0484 and (entry or plant):
-		var down := clampf((cover - step.previous_sole) * Engine.physics_ticks_per_second, 0., 1.7)
-		ocean.foot_impact(point, velocity, water_column, down)
+	var column := surface - beach.surface(point)
+	var crossing := descending and prior.y >= surface and sole.y <= surface
+	var loading := planting and sole.y < surface + .008
+	if column > MIN_WET and (crossing or loading):
+		var foot_velocity := (sole - prior) / delta
+		ocean.foot_impact(point, velocity, column, foot_velocity)
 		step.splashed = true
-	step.previous_sole = cover

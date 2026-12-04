@@ -12,6 +12,8 @@ const DENSITY:= 1025.0
 const GRAVITY:= 9.8
 const RIPPLE_SPEED:= 2.65
 const DEFAULT_SWELL := 0.57
+const WADING_PULSES := 6
+const PULSE_LIFE := 1.22
 
 var clock:= 0.0
 var sea:= DEFAULT_SWELL
@@ -34,6 +36,16 @@ var coast:= Surf.new()
 var beach: Beach
 var ripple_center:= Vector2(0.0, -7.0)
 var foot_spray: FootSpray
+var wading_pulses := PackedVector4Array()
+var pulse_flows := PackedVector4Array()
+var pulse_index := 0
+var pulse_until := 0.0
+var wake_sample := Vector4.ZERO
+var wake_direction := Vector2.DOWN
+var wake_updated := -1.0
+var wake_strength := 0.0
+var wading_visible := false
+var wake_upload := 0.0
 
 func connect_beach(ground: Beach) -> void :
 	beach = ground
@@ -44,6 +56,8 @@ func connect_beach(ground: Beach) -> void :
 		coast.refresh_changed_bed(ground, samples))
 
 func _init() -> void :
+	wading_pulses.resize(WADING_PULSES)
+	pulse_flows.resize(WADING_PULSES)
 	var directions:= [Vector2(1, 0.38), Vector2(0.49, 1), Vector2( - 0.72, 1), Vector2(0.86, 0.5), Vector2(0.26, -1), Vector2( - 0.68, 0.82)]
 	var wavelengths:= [5.8, 3.7, 2.6, 1.7, 1.03, 0.66]
 	var amplitudes:= [0.205, 0.116, 0.073, 0.041, 0.021, 0.012]
@@ -103,6 +117,7 @@ func _physics_process(delta: float) -> void :
 			clear_ripples()
 	if foot_spray != null:
 		foot_spray.advance(delta)
+	update_wading_waves(delta)
 	for material in materials:
 		material.set_shader_parameter("simulation_time", clock)
 		material.set_shader_parameter("sea_state", sea)
@@ -165,21 +180,60 @@ func wading_current(point: Vector2) -> Vector3:
 	return swell.lerp(onshore * coast.flow_at(sample), weight)
 
 
-func foot_impact(point: Vector2, motion: Vector3, column: float, down: float) -> void:
+func wading_wake(point: Vector2, motion: Vector3, column: float, blend: float) -> void:
+	var direction := Vector2(motion.x, motion.z)
+	var speed := direction.length()
+	if speed > .10:
+		wake_direction = direction / speed
+	wake_sample = Vector4(point.x, point.y,
+			blend * smoothstep(.10, .62, speed) * smoothstep(.028, .29, column), column)
+	wake_updated = clock
+
+
+func update_wading_waves(delta: float) -> void:
+	var target := wake_sample.z if clock - wake_updated < .07 else 0.0
+	wake_strength = move_toward(wake_strength, target, delta * 6.)
+	var visible_now := wake_strength > .006 or clock < pulse_until
+	if visible_now != wading_visible:
+		wading_visible = visible_now
+		for material in materials:
+			material.set_shader_parameter("wading_active", wading_visible)
+	if not wading_visible:
+		return
+	# The coat of ripples is shaded analytically. The touchscreen's larger
+	# waves can still use their height field without running it on every step.
+	wake_upload += delta
+	if wake_upload < 1.0 / 30.0 - .00001:
+		return
+	wake_upload -= 1.0 / 30.0
+	var body := Vector4(wake_sample.x, wake_sample.y, wake_strength, wake_sample.w)
+	for material in materials:
+		material.set_shader_parameter("wading_body", body)
+		material.set_shader_parameter("wading_heading", wake_direction)
+
+
+func foot_impact(point: Vector2, motion: Vector3, column: float, foot_velocity: Vector3) -> void:
 	if foot_spray == null:
 		foot_spray = FootSpray.new()
 		foot_spray.name = "RespingosDaMarcha"
 		add_child(foot_spray)
-	var y := surface(point)
 	var speed := motion.slide(Vector3.UP).length()
-	foot_spray.impact(Vector3(point.x, y, point.y), motion, column, down, wading_current(point))
-	var displacement := (.014 + .012 * speed + .009 * down) * smoothstep(.025, .14, column)
-	displacement *= lerpf(1., .59, smoothstep(.30, 1.08, column))
-	var heading := Vector2(motion.x, motion.z).normalized()
-	var radius := .61 + .09 * minf(speed, 1.5)
-	# The advancing leg raises the water ahead and leaves a depression behind.
-	disturb(point + heading * .16, displacement, radius)
-	disturb(point - heading * .29, -displacement, radius)
+	var down := clampf(-foot_velocity.y, 0., 1.8)
+	var sweep := foot_velocity.slide(Vector3.UP).limit_length(2.8)
+	var current := wading_current(point)
+	var spray_motion := motion.slide(Vector3.UP) * .67 + sweep * .33
+	foot_spray.impact(Vector3(point.x, surface(point), point.y), spray_motion, column, down, current)
+
+	var strength := (.053 + .032 * speed + .028 * down) * smoothstep(.025, .16, column)
+	var celerity := sqrt(GRAVITY * clampf(column, .035, 1.08)) * .80
+	var drift := Vector2(current.x, current.z) * .38 + Vector2(sweep.x, sweep.z) * .10
+	wading_pulses[pulse_index] = Vector4(point.x, point.y, clock, strength)
+	pulse_flows[pulse_index] = Vector4(drift.x, drift.y, celerity, 0.)
+	pulse_index = (pulse_index + 1) % WADING_PULSES
+	pulse_until = clock + PULSE_LIFE
+	for material in materials:
+		material.set_shader_parameter("wading_pulses", wading_pulses)
+		material.set_shader_parameter("wading_pulse_flows", pulse_flows)
 
 
 func disturb(p: Vector2, amplitude: float, radius: float) -> void :

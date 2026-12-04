@@ -1,12 +1,12 @@
 # Lost Coast
 
-## Versão 1.92
+## Versão 1.93
 
-O Arthur tem um ciclo próprio de caminhada em água rasa. A água chega progressivamente do tornozelo à cintura, reduz a velocidade e aumenta a altura da passada. O pé sustenta o peso no fundo e desloca a água em cada passada.
+O Arthur apoia o pé no fundo, levanta menos os joelhos e ajusta a inclinação do tronco conforme a profundidade. A corrente desloca os respingos e as ondulações das passadas. Nas áreas rasas, a superfície refrata a areia e as partes submersas do personagem.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-192/Lost-Coast-1.92-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-193/Lost-Coast-1.93-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo com a caminhada de frente, de perfil e de costas](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-192/Arthur-aguas-rasas-1.92.mp4)
+- [Vídeo com a caminhada de frente, de perfil e de costas](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-193/Arthur-aguas-rasas-1.93.mp4)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 
