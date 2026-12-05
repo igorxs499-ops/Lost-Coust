@@ -134,7 +134,7 @@ func pose() -> void:
 	var level_out := smoothstep(.53, 1.02, elapsed)
 	var pitch := lerpf(initial_pitch, deg_to_rad(118.0), tip_pelvis)
 	pitch = lerpf(pitch, deg_to_rad(88.0), level_out)
-	# The trunk folds first; the pelvis follows and briefly carries the heels up.
+	# The trunk folds first, then the pelvis follows.
 	var fold := smoothstep(.08, .35, elapsed) * (1.0 - smoothstep(.38, .75, elapsed))
 	var raise := smoothstep(.14, .44, elapsed) * (1.0 - smoothstep(.44, .83, elapsed))
 	var spine_pitch := deg_to_rad(23.0) * fold
@@ -146,7 +146,7 @@ func pose() -> void:
 		rig.set_bone_pose_rotation(bone, gait.repose.rotations[bone])
 	var original_hips := rig.get_bone_pose_position(gait.hips)
 	var hips := gait.rest[gait.hips]
-	hips.y = lerpf(initial_hip_height, .63, level_out) + .28 * raise
+	hips.y = lerpf(initial_hip_height, .63, level_out) + .23 * raise
 	hips.z -= .076 * raise
 	rig.set_bone_pose_position(gait.hips, hips)
 	rotate(gait.hips, Basis(Vector3.RIGHT, pitch))
@@ -178,14 +178,14 @@ func pose() -> void:
 		var foot := feet.feet[i]
 		var time := elapsed - .038 * i
 		var gather := smoothstep(.15, .37, time)
-		var lift_heel := smoothstep(.34, .57, time) * (1.0 - smoothstep(.60, .91, time))
+		var trail := smoothstep(.31, .51, time) * (1.0 - smoothstep(.59, .88, time))
 		var extend := smoothstep(.39, .66, time)
 		var point := smoothstep(.47, .72, time)
 		var relax := smoothstep(.73, 1.09, time)
-		# The legs trail the hinge, straighten through the descent, then soften into the swim.
+		# Keep the thighs trailing while the torso tips, so the boots stay close to the water.
 		rotate(foot.thigh, Basis(Vector3.RIGHT, -.38 * gather * (1.0 - extend)
-				+ .21 * lift_heel - .064 * level_out))
-		rotate(foot.shin, Basis(Vector3.RIGHT, .08 + .41 * gather * (1.0 - extend) - .045 * extend * (1.0 - relax)))
+				- .32 * trail - .064 * level_out))
+		rotate(foot.shin, Basis(Vector3.RIGHT, .08 + .34 * gather * (1.0 - extend) - .045 * extend * (1.0 - relax)))
 		var ankle := .30 - .18 * gather * (1.0 - point) + .27 * point - .10 * relax
 		rotate(foot.ankle, Basis(Vector3.RIGHT, ankle))
 	for i in joints.size():
