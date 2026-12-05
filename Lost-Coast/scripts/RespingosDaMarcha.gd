@@ -4,6 +4,7 @@ extends MultiMeshInstance3D
 # and the current, and each drop falls back to the surface under gravity.
 const CAPACITY := 72
 const GRAVITY := 9.8
+const AIRTIME := .63
 
 class Drop:
 	var position := Vector3.ZERO
@@ -11,28 +12,28 @@ class Drop:
 	var size := 0.0
 	var age := 3.0
 	var surface_y := 0.0
+	var opacity := 1.0
+	var drift := Vector3.ZERO
 
 var drops: Array[Drop] = []
 var cursor := 0
 var random := RandomNumberGenerator.new()
 var active := 0
 var airtime := 0.0
+var drops_material: ShaderMaterial
 
 
 func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mesh := SphereMesh.new()
-	mesh.radial_segments = 5
-	mesh.rings = 3
+	mesh.radial_segments = 8
+	mesh.rings = 4
 	mesh.radius = .5
 	mesh.height = 1.
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.vertex_color_use_as_albedo = true
-	material.albedo_color = Color(.88, .97, 1.)
-	material.render_priority = 9
-	mesh.material = material
+	drops_material = ShaderMaterial.new()
+	drops_material.shader = preload("res://shaders/gotas_da_marcha.gdshader")
+	drops_material.render_priority = 9
+	mesh.material = drops_material
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
@@ -43,49 +44,65 @@ func _ready() -> void:
 		drops.append(Drop.new())
 
 
+func sync_light(water: ShaderMaterial) -> void:
+	for uniform in [&"sun_direction", &"sun_tint", &"daylight"]:
+		drops_material.set_shader_parameter(uniform, water.get_shader_parameter(uniform))
+	drops_material.set_shader_parameter("sun_strength", float(water.get_shader_parameter("sun_strength")) *
+			float(water.get_shader_parameter("cloud_solar_transmission")))
+
+
 func impact(point: Vector3, motion: Vector3, column: float, down: float, current: Vector3) -> void:
 	var speed := motion.slide(Vector3.UP).length()
-	var force := clampf(.19 + .24 * speed + .27 * down, .29, 1.)
-	var submerged := smoothstep(.25, .92, column)
-	airtime = .64
-	var heading := motion.slide(Vector3.UP).normalized()
-	for i in roundi(lerpf(6., 13., force) * lerpf(1., .64, submerged)):
+	var force := clampf(.18 + .28 * speed + .32 * down, .27, 1.)
+	var submerged := smoothstep(.26, .94, column)
+	airtime = AIRTIME + .02
+	var horizontal := motion.slide(Vector3.UP)
+	var heading := horizontal.normalized() if horizontal.length_squared() > .00001 else Vector3.BACK
+	var side := Vector3(-heading.z, 0., heading.x)
+	for i in roundi(lerpf(8., 16., force) * lerpf(1., .68, submerged)):
 		var drop := drops[cursor]
 		cursor = (cursor + 1) % CAPACITY
-		var theta := random.randf_range(0., TAU)
-		var side := (Vector3(cos(theta), 0., sin(theta)) + heading * .47).normalized()
-		drop.position = point + side * random.randf_range(.019, .125)
-		drop.position.y = point.y + random.randf_range(.025, .065)
-		drop.velocity = side * random.randf_range(.25, 1.45) * force + motion.slide(Vector3.UP) * .32
-		drop.velocity += current.slide(Vector3.UP) * .36
-		drop.velocity.y = random.randf_range(.60, 2.48) * (force + .19) * lerpf(1., .63, submerged)
-		drop.size = random.randf_range(.016, .035)
+		var angle := random.randf_range(-2.25, 2.25)
+		var direction := heading * cos(angle) + side * sin(angle)
+		var outward := random.randf_range(.34, 1.5) * force
+		drop.position = point + direction * random.randf_range(.015, .10) + heading * random.randf_range(-.07, .10)
+		drop.position.y = point.y + random.randf_range(.013, .050)
+		drop.drift = current.slide(Vector3.UP) * .41
+		drop.velocity = direction * outward + horizontal * .26 + drop.drift
+		drop.velocity.y = random.randf_range(.52, 2.72) * (force + .22) * lerpf(1., .62, submerged)
+		drop.size = random.randf_range(.012, .036) * lerpf(.78, 1.12, force)
+		drop.opacity = random.randf_range(.65, .96)
 		drop.age = 0.
 		drop.surface_y = point.y
 
 
-func advance(delta: float) -> void:
+func advance(delta: float, surface: Callable) -> void:
 	if airtime <= 0.:
 		return
 	airtime = maxf(0., airtime - delta)
 	active = 0
 	for drop in drops:
-		if drop.age >= .63:
+		if drop.age >= AIRTIME:
 			continue
 		drop.age += delta
-		drop.position += drop.velocity * delta
+		var drag := lerpf(2.4, .76, smoothstep(.012, .036, drop.size))
+		drop.velocity = drop.velocity.lerp(drop.drift, 1. - exp(-drag * delta))
 		drop.velocity.y -= GRAVITY * delta
-		if drop.position.y < drop.surface_y:
-			drop.age = .63
-			continue
-		if drop.position.y < drop.surface_y:
-			drop.age = 3.
-			continue
-		var axis := drop.velocity.normalized()
+		drop.position += drop.velocity * delta
+		var landing_fade := 1.
+		if drop.velocity.y < 0. and drop.position.y < drop.surface_y + .11:
+			var level: float = surface.call(Vector2(drop.position.x, drop.position.z))
+			var clearance := drop.position.y - level
+			if clearance <= 0.:
+				drop.age = AIRTIME
+				continue
+			landing_fade = smoothstep(0., .043, clearance)
+		var axis := drop.velocity.normalized() if drop.velocity.length_squared() > .00001 else Vector3.UP
 		var rotation := Basis(Quaternion(Vector3.UP, axis))
-		var elongation := 1. + .55 * drop.velocity.length()
-		var orientation := rotation * Basis.from_scale(Vector3(drop.size, drop.size * elongation, drop.size))
+		var stretch := 1. + .26 * drop.velocity.length()
+		var orientation := rotation * Basis.from_scale(Vector3(drop.size, drop.size * stretch, drop.size))
 		multimesh.set_instance_transform(active, Transform3D(orientation, to_local(drop.position)))
-		multimesh.set_instance_color(active, Color(.86, .97, 1., .86 * (1. - smoothstep(.25, .67, drop.age))))
+		var fade := 1. - smoothstep(.23, AIRTIME, drop.age)
+		multimesh.set_instance_color(active, Color(1., 1., 1., drop.opacity * fade * landing_fade))
 		active += 1
 	multimesh.visible_instance_count = active

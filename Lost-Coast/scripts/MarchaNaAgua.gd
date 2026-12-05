@@ -153,6 +153,10 @@ func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: O
 		feet.solve(foot, inverse * target.origin, inverse.basis * target.basis, 1. - wet_weight)
 		var toes := rig.get_bone_rest(foot.toe).basis.get_rotation_quaternion()
 		rig.set_bone_pose_rotation(foot.toe, rig.get_bone_pose_rotation(foot.toe).slerp(toes, wet_weight))
+
+
+func emit_steps(delta: float, velocity: Vector3, beach: Beach, ocean: Ocean) -> void:
+	for i in steps.size():
 		step_effect(i, delta, velocity, beach, ocean)
 
 

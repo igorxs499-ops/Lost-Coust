@@ -336,7 +336,8 @@ func orient(bone: int, basis: Basis) -> void:
 	skeleton.set_bone_pose_rotation(bone, rotation.get_rotation_quaternion().normalized())
 
 
-func solve(foot: Foot, target: Vector3, orientation: Basis, captured_run: float, deep_rest := 0.0, rest_knee := Vector3.ZERO, crouch_delta := 0.0) -> void:
+func solve(foot: Foot, target: Vector3, orientation: Basis, captured_run: float, deep_rest := 0.0, rest_knee := Vector3.ZERO,
+		crouch_delta := 0.0, knee_hint := Vector3.ZERO) -> void:
 	var upper := skeleton.get_bone_global_pose(foot.thigh)
 	var lower := skeleton.get_bone_global_pose(foot.shin)
 	var ray := target - upper.origin
@@ -355,6 +356,8 @@ func solve(foot: Foot, target: Vector3, orientation: Basis, captured_run: float,
 	# Project the anatomical forward direction onto the bend plane.
 	var foot_forward := orientation * skeleton.get_bone_global_rest(foot.ankle).basis.inverse() * Vector3.BACK
 	var guide := Vector3(foot.lane*.055+clampf(foot_forward.x,-.22,.22)*.50,0.,1.)
+	if not knee_hint.is_zero_approx():
+		guide = knee_hint
 	if deep_rest > 0.0:
 		var rest_guide := (rest_knee - upper.origin).normalized()
 		if foot.lane > 0.0:

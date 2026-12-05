@@ -87,6 +87,7 @@ void vertex() {
 	// Lift the carrier a few centimeters so the rasterized triangles do not
 	// intersect the sand before the fragment can resolve the soft wet edge.
 	VERTEX.y+=max(flow.x+.055,bed+.125)-1.72;
+	VERTEX.y+=wading_displacement(p, max(flow.x-bed, 0.0));
 #else
 	float meters=distance(CAMERA_POSITION_WORLD.xz,p);
 	float open_sea=1.72 + swell(p)*(1.0-smoothstep(31.0,105.0,meters));
@@ -99,6 +100,9 @@ void vertex() {
 	if (ripple_active) {
 		float depth=level-terrain_height(p);
 		level+=local_ripple(p)*smoothstep(0.018,0.24,depth);
+	}
+	if (wading_active) {
+		level += wading_displacement(p, level-terrain_height(p));
 	}
 	VERTEX.y+=level-1.72;
 #endif
@@ -226,10 +230,13 @@ void fragment() {
 		}
 	}
 
+	float foot_foam = 0.0;
 	vec2 wake_distance = p - wading_body.xy;
 	if (wading_active && water_meters < 25.0 && depth < 1.8 && dot(wake_distance, wake_distance) < 40.0) {
-		slope += wading_slope(p, depth) * (1.0 - smoothstep(13.0, 25.0, water_meters))
+		vec3 wake = wading_detail(p, depth) * (1.0 - smoothstep(13.0, 25.0, water_meters))
 				* (1.0 - smoothstep(1.24, 1.8, depth));
+		slope += wake.xy;
+		foot_foam = wake.z;
 	}
 	vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
 	vec3 view_dir=normalize(CAMERA_POSITION_WORLD-water_pos);
@@ -333,6 +340,10 @@ void fragment() {
 #ifdef SWASH_FILM
 	foam=max(foam,lip*smoothstep(.008,.027,depth));
 #endif
+	if (foot_foam > .002) {
+		float broken_crest = smoothstep(.32, .70, foam_noise(p * 18.0 + simulation_time * vec2(.11, -.19)));
+		foam = max(foam, min(.115, foot_foam * broken_crest));
+	}
 	vec3 foam_light=mix(vec3(.60,.73,.84),sun_tint.rgb,.40+sunlight*.52);
 	foam_light*=mix(.68,1.,cloud_solar_transmission);
 	water=mix(water,foam_light*mix(vec3(.19,.30,.49),vec3(.95),daylight),foam);

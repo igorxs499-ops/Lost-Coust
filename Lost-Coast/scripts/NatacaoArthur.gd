@@ -2,6 +2,7 @@ extends RefCounted
 
 const Gait := preload("res://scripts/MarchaArthur.gd")
 const Feet := preload("res://scripts/ApoioDosPes.gd")
+const Beach := preload("res://scripts/Beach.gd")
 const SURFACE_DRAFT := .82
 const SPEED := 3.10
 const VERTICAL_SPEED := 2.75
@@ -34,6 +35,7 @@ var first_boot := 0
 var outgoing_rotations: Array[Quaternion] = []
 var outgoing_positions := PackedVector3Array()
 var outgoing_boots: Array[Transform3D] = []
+var exit_boot_targets := PackedVector3Array()
 
 
 func _init(controller: Gait) -> void:
@@ -69,8 +71,11 @@ func capture_pose() -> void:
 func begin_exit(support: Feet) -> void:
 	capture_pose()
 	outgoing_boots.clear()
+	exit_boot_targets.clear()
 	for foot in support.feet:
-		outgoing_boots.append(rig.get_bone_global_pose(foot.ankle))
+		var boot := rig.get_bone_global_pose(foot.ankle)
+		outgoing_boots.append(boot)
+		exit_boot_targets.append(boot.origin)
 	var left := outgoing_boots[0].origin
 	var right := outgoing_boots[1].origin
 	first_boot = 0 if left.y - .30 * left.z <= right.y - .30 * right.z else 1
@@ -87,26 +92,54 @@ func blend_from_pose(mix: float) -> void:
 		rig.set_bone_pose_position(bone, outgoing_positions[i].lerp(rig.get_bone_pose_position(bone), mix))
 
 
-func finish_exit_pose(delta: float, grounded: bool, support: Feet) -> void:
+func finish_exit_pose(delta: float, grounded: bool, support: Feet, beach: Beach) -> void:
 	exit_age += delta
 	if exit_age >= EXIT_DURATION:
 		exit_age = -1.
 		return
 
-	# The ground pose already includes the sand and prop contacts. Bring
-	# the lower boot to that support first, while the torso is still rising.
+	# Keep the outgoing weight shift, but guide each boot under its own hip
+	# before transferring it to the normal terrain contact.
 	var landing_boots: Array[Transform3D] = []
+	var walking_rotations: Array[Quaternion] = []
 	for foot in support.feet:
 		landing_boots.append(rig.get_bone_global_pose(foot.ankle))
+		walking_rotations.append(rig.get_bone_pose_rotation(foot.thigh))
+		walking_rotations.append(rig.get_bone_pose_rotation(foot.shin))
 	blend_from_pose(land_mix)
+
+	var guide_weight := smoothstep(.02, .23, exit_age) * (1. - smoothstep(.78, EXIT_DURATION, exit_age))
 	for i in support.feet.size():
-		var first := i == first_boot
-		var contact := smoothstep(.055 if first else .18, .53 if first else .71, exit_age) if grounded else land_mix
+		var foot := support.feet[i]
+		var delay := 0. if i == first_boot else .095
+		var tuck := smoothstep(.018 + delay, .40 + delay, exit_age)
+		var load := smoothstep(.22 + delay, .62 + delay, exit_age)
 		var source := outgoing_boots[i]
 		var goal := landing_boots[i]
-		var target := source.origin.lerp(goal.origin, contact)
-		var orientation := source.basis.orthonormalized().slerp(goal.basis.orthonormalized(), contact)
-		support.solve(support.feet[i], target, orientation, 1. - contact)
+		var gathered := goal.origin + Vector3(.009 * foot.lane, .12, -.13)
+		var target := source.origin.lerp(gathered, tuck).lerp(goal.origin, load)
+		target.x = foot.lane * clampf(target.x * foot.lane, .078, .238)
+		exit_boot_targets[i] = exit_boot_targets[i].move_toward(target, delta * (3.9 if grounded else 3.1))
+
+		var orientation := source.basis.orthonormalized().slerp(goal.basis.orthonormalized(), smoothstep(.02, .72 + delay, exit_age))
+		var ankle := exit_boot_targets[i]
+		if grounded:
+			var world := rig.global_transform
+			var basis := world.basis * orientation
+			var toe := rig.get_bone_rest(foot.toe) * foot.tip_local
+			var world_ankle := world * ankle
+			var floor_y := support.supported_height(foot, beach, world_ankle, basis * foot.heel_local, basis * toe)
+			ankle.y += maxf(0., floor_y - world_ankle.y) * smoothstep(.035, .25, exit_age)
+		var swimming_rotations: Array[Quaternion] = [rig.get_bone_pose_rotation(foot.thigh),
+				rig.get_bone_pose_rotation(foot.shin), rig.get_bone_pose_rotation(foot.ankle)]
+		rig.set_bone_pose_rotation(foot.thigh, walking_rotations[i * 2])
+		rig.set_bone_pose_rotation(foot.shin, walking_rotations[i * 2 + 1])
+		var knee_hint := Vector3(.105 * foot.lane, .12 * (1. - load), 1.)
+		support.solve(foot, ankle, orientation, 0., 0., Vector3.ZERO, 0., knee_hint)
+		var joints := [foot.thigh, foot.shin, foot.ankle]
+		for j in joints.size():
+			var joint: int = joints[j]
+			rig.set_bone_pose_rotation(joint, swimming_rotations[j].slerp(rig.get_bone_pose_rotation(joint), guide_weight))
 
 
 func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,

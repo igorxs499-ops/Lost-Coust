@@ -402,11 +402,14 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		var run_support := lerpf(gait.running, gait.run_weight, gait.transition_weight)
 		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, run_support,
 				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight, gait.run_weight)
-	if can_wade and grounded and jump.state == JumpMotion.State.GROUND:
+	var wet_steps := can_wade and grounded and jump.state == JumpMotion.State.GROUND
+	if wet_steps:
 		var distance := (global_position - from).slide(Vector3.UP).length()
 		wading.pose(delta, distance * step_rate, actual, beach, ocean)
 	if leaving_water:
-		swimmer.finish_exit_pose(delta, grounded, foot_support)
+		swimmer.finish_exit_pose(delta, grounded, foot_support, beach)
+	if wet_steps and wading.weight > .002:
+		wading.emit_steps(delta, actual, beach, ocean)
 	if not is_low and jump.state != JumpMotion.State.GROUND:
 		var jump_weight := jump.pose()
 		if grounded:
