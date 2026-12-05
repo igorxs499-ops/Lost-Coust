@@ -14,6 +14,8 @@ uniform sampler2D edge_field : filter_linear, repeat_disable;
 uniform sampler2D reflection_image : filter_linear, repeat_disable;
 uniform mat4 reflection_projection;
 uniform bool reflection_visible = false;
+uniform vec3 treading_area = vec3(0.0, 0.0, -1.0);
+uniform vec3 treading_pulses[4];
 varying vec3 water_pos;
 
 bool over_beach(vec2 p) {
@@ -234,6 +236,20 @@ void fragment() {
 		vec2 ripple_delta=vec2(.6,0.);
 		slope+=vec2(local_ripple(p+ripple_delta)-local_ripple(p-ripple_delta),
 			local_ripple(p+ripple_delta.yx)-local_ripple(p-ripple_delta.yx))/1.2;
+	}
+	vec2 treading_offset = p - treading_area.xy;
+	if (simulation_time < treading_area.z && water_meters < 24.0 && dot(treading_offset,treading_offset) < 5.5) {
+		for (int i = 0; i < 4; i++) {
+			vec3 pulse = treading_pulses[i];
+			float age = simulation_time - pulse.z;
+			if (pulse.z > 0.0 && age >= 0.0 && age < 1.15) {
+				vec2 outward = p - pulse.xy;
+				float r = length(outward);
+				float d = (r - (.12 + .79 * age)) / (.065 + .041 * age);
+				float fade = smoothstep(0.0, .09, age) * (1.0 - smoothstep(.24, 1.15, age));
+				slope += outward / max(.04, r) * d * exp(-d * d) * fade * .18;
+			}
+		}
 	}
 	float low_detail=1.0-smoothstep(.075,.32,footprint);
 	float high_detail=1.0-smoothstep(.025,.14,footprint);

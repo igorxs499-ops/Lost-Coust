@@ -61,10 +61,10 @@ var model_meshes: Array[MeshInstance3D] = []
 func _ready() -> void:
 	capsule.shape = capsule.shape.duplicate()
 	gait = Gait.new(skeleton, animator)
-	swimmer = Swim.new(gait)
+	foot_support = FootSupport.new(skeleton)
+	swimmer = Swim.new(gait, foot_support)
 	stealth = Furtividade.new(gait)
 	jump = JumpMotion.new(gait, self)
-	foot_support = FootSupport.new(skeleton)
 	wading = Wading.new(gait, foot_support)
 	stand = StandMotion.new(gait, foot_support, stealth.hands)
 	response = Response.new(skeleton)
@@ -165,12 +165,12 @@ func adjust_stance(delta: float) -> void:
 
 func eye_height() -> float:
 	var upright_eye := lerpf(1.66, 1.38, smoothstep(0., 1., stance))
-	return lerpf(.90, upright_eye, swimmer.land_mix)
+	return lerpf(swimmer.eye_offset(), upright_eye, swimmer.land_mix)
 
 
 func follow_height() -> float:
 	var upright_follow := lerpf(1.24, 0.93, smoothstep(0., 1., stance))
-	return lerpf(.62, upright_follow, swimmer.land_mix)
+	return lerpf(lerpf(.62, .86, swimmer.idle.weight), upright_follow, swimmer.land_mix)
 
 
 func set_first_person(enabled: bool) -> void:
@@ -256,12 +256,14 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 				resize_water_capsule(lerpf(Swim.CAPSULE_HEIGHT, STANDING_HEIGHT, swimmer.land_mix))
 			var legacy_level := lerpf(Ocean.LEVEL, level, .42)
 			var wave_level := lerpf(legacy_level, water_transition.surface_level, swimmer.surface_response())
-			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT, water_transition.surface_speed)
+			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT, water_transition.surface_speed, level)
 			var horizontal_motion := get_real_velocity().slide(Vector3.UP)
 			if horizontal_motion.length_squared() > .025:
 				desired_yaw = atan2(horizontal_motion.x, horizontal_motion.z)
 			model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-7.5 * delta))
 			swimmer.pose(delta, horizontal_motion.length(), get_real_velocity().y, water_transition.wave_tilt)
+			for palm in swimmer.idle.surface_strokes:
+				ocean.treading_ripple(Vector2(palm.x, palm.z))
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:

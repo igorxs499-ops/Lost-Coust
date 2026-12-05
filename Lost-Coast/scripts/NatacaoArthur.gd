@@ -3,6 +3,7 @@ extends RefCounted
 const Gait := preload("res://scripts/MarchaArthur.gd")
 const Feet := preload("res://scripts/ApoioDosPes.gd")
 const Beach := preload("res://scripts/Beach.gd")
+const SwimIdle := preload("res://scripts/RepousoAquatico.gd")
 const SURFACE_DRAFT := .82
 const SPEED := 3.10
 const VERTICAL_SPEED := 2.75
@@ -18,6 +19,8 @@ var clock := 0.0
 var pitch := 0.0
 var gait: Gait
 var rig: Skeleton3D
+var idle: SwimIdle
+var idle_waterline := 0.0
 var limbs: Array[PackedInt32Array] = []
 var entry_age := -1.
 var entry_speed := 0.
@@ -46,9 +49,10 @@ var outgoing_boots: Array[Transform3D] = []
 var exit_boot_targets := PackedVector3Array()
 
 
-func _init(controller: Gait) -> void:
+func _init(controller: Gait, support: Feet) -> void:
 	gait = controller
 	rig = gait.skeleton
+	idle = SwimIdle.new(gait, support)
 	entry_weights.resize(rig.get_bone_count())
 	for side in [".L", ".R"]:
 		var row := PackedInt32Array()
@@ -68,6 +72,8 @@ func begin(submersion: float, from_stance: bool, speed: float) -> void:
 		entry_age = 0.0
 		entry_speed = speed
 		entry_lead = 0 if gait.step_phase < .5 else 1
+	if not exiting:
+		idle.weight = 0.
 	exit_age = -1.
 	active = true
 	draft = SURFACE_DRAFT if entering else maxf(SURFACE_DRAFT, submersion)
@@ -185,21 +191,34 @@ func blend_entry_pose(delta: float) -> void:
 
 
 func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
-		water_level: float, floor_y: float, map_limit: float, wave_speed: float) -> void:
+		water_level: float, floor_y: float, map_limit: float, wave_speed: float, local_surface: float) -> void:
 	var largest_draft := maxf(SURFACE_DRAFT, water_level - floor_y - .065)
 	draft = clampf(draft - lift * VERTICAL_SPEED * delta, SURFACE_DRAFT, largest_draft)
 	var floating := surface_response()
+	var horizontal := actor.velocity.slide(Vector3.UP)
+	var still := 1. - smoothstep(.08, .53, horizontal.length())
+	var at_surface := 1. - smoothstep(.045, .22, draft - SURFACE_DRAFT)
+	var resting := direction.length_squared() < .012 and absf(lift) < .12 and not entering and return_age < 0.
+	idle.advance(delta, still * at_surface if resting else 0.)
+	idle_waterline = lerpf(water_level, local_surface, .42)
 	var face_offset := rig.to_global(rig.get_bone_global_pose(gait.head).origin).y - actor.global_position.y + .105
 	var freeboard_draft := clampf(face_offset - .115, .69, .95)
+	var resting_draft := clampf(face_offset - .272, .91, 1.38)
+	freeboard_draft = lerpf(freeboard_draft, resting_draft, idle.weight)
 	var immersion_goal := lerpf(draft, freeboard_draft, floating)
-	var goal_y := water_level - immersion_goal
+	var surface_target := lerpf(water_level, local_surface + .13 * wave_speed, .75 * idle.weight)
+	var local_crest := maxf(0., local_surface - water_level)
+	surface_target += idle.weight * minf(.045, local_crest * .34)
+	var goal_y := surface_target - immersion_goal
 	goal_y = lerpf(goal_y, maxf(goal_y, floor_y + .025), floating)
 	var error := goal_y - actor.global_position.y
 	var desired_vertical := clampf(error * 5.4, -VERTICAL_SPEED, VERTICAL_SPEED)
 	var directed := move_toward(actor.velocity.y, desired_vertical, 9.2 * delta)
-	var acceleration := clampf(24. * error + 7.8 * (.71 * wave_speed - actor.velocity.y), -9.0, 9.0)
+	var lift_force := lerpf(24., 40., idle.weight) * error
+	var damping := lerpf(7.8, 9.9, idle.weight)
+	var wave_lift := lerpf(.71, 1.17, idle.weight) * wave_speed
+	var acceleration := clampf(lift_force + damping * (wave_lift - actor.velocity.y), -9.0, 9.0)
 	var buoyant := clampf(actor.velocity.y + acceleration * delta, -1.52, 1.52)
-	var horizontal := actor.velocity.slide(Vector3.UP)
 	var swim_speed := SPEED
 	if entering:
 		swim_speed = lerpf(clampf(entry_speed, .48, SPEED), SPEED, smoothstep(0., .69, entry_age))
@@ -255,6 +274,7 @@ func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) ->
 		aim(row[1], row[2], forearm_dir)
 		turn(row[3], Basis(Vector3.RIGHT, sin(phase * 2.0 + i * PI) * lerpf(.17, .34, travel)))
 		turn(row[4], Basis(Vector3.RIGHT, -.15 - maxf(0.0, sin(phase * 2.0 + i * PI)) * .36))
+	idle.pose(idle_waterline, waves, vertical)
 	if entering:
 		blend_entry_pose(delta)
 	elif return_age >= 0.:
@@ -262,6 +282,10 @@ func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) ->
 		blend_from_pose(smoothstep(0., RETURN_DURATION, return_age))
 		if return_age >= RETURN_DURATION:
 			return_age = -1.
+
+
+func eye_offset() -> float:
+	return lerpf(.90, maxf(.90, idle.head_height + .10), idle.weight)
 
 
 func aim(parent: int, child: int, direction: Vector3) -> void:

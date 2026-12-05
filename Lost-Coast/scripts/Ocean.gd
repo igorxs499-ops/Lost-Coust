@@ -46,6 +46,8 @@ var wake_updated := -1.0
 var wake_strength := 0.0
 var wading_visible := false
 var wake_upload := 0.0
+var treading_pulses := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+var treading_index := 0
 
 func connect_beach(ground: Beach) -> void :
 	beach = ground
@@ -269,6 +271,14 @@ func foot_impact(point: Vector2, motion: Vector3, column: float, foot_velocity: 
 	for material in materials:
 		material.set_shader_parameter("wading_pulses", wading_pulses)
 		material.set_shader_parameter("wading_pulse_flows", pulse_flows)
+
+
+func treading_ripple(point: Vector2) -> void:
+	treading_pulses[treading_index] = Vector3(point.x, point.y, clock)
+	treading_index = (treading_index + 1) % treading_pulses.size()
+	for material in materials:
+		material.set_shader_parameter("treading_pulses", treading_pulses)
+		material.set_shader_parameter("treading_area", Vector3(point.x, point.y, clock + 1.15))
 
 
 func disturb(p: Vector2, amplitude: float, radius: float) -> void :

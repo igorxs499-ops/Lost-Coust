@@ -1,13 +1,13 @@
 # Lost Coast
 
-## Versão 2.01
+## Versão 2.02
 
-A água reflete as nuvens e a costa, concentra o brilho do sol e da lua nas ondas e refrata a imagem do fundo nas partes rasas. A luz projetada sobre a areia acompanha o movimento da água. Debaixo da superfície, a cor e a visibilidade mudam com a profundidade, os sedimentos e a iluminação do céu.
+Ao soltar o controle na superfície, Arthur mantém o tronco quase vertical e se sustenta com varreduras alternadas das mãos e círculos das pernas submersas. A flutuação acompanha as ondas, o tronco oscila com a respiração e as palmas deixam ondulações discretas.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-201/Lost-Coast-2.01-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-202/Lost-Coast-2.02-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo da água com a iluminação nova](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-201/Lost-Coast-Agua-2.01.mp4)
-- [Versão 2.00](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-200)
+- [Vídeo do repouso flutuante](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-202/Arthur-Repouso-Flutuante-2.02.mp4)
+- [Versão 2.01](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-201)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 
