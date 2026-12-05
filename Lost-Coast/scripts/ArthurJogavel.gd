@@ -260,6 +260,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			var horizontal_motion := get_real_velocity().slide(Vector3.UP)
 			if horizontal_motion.length_squared() > .025:
 				desired_yaw = atan2(horizontal_motion.x, horizontal_motion.z)
+			if swimmer.forward.weight > .001 and direction.length_squared() > .008:
+				desired_yaw = lerp_angle(desired_yaw, swimmer.forward.bearing, swimmer.forward.weight)
 			model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-7.5 * delta))
 			swimmer.pose(delta, horizontal_motion.length(), get_real_velocity().y, water_transition.wave_tilt)
 			for palm in swimmer.idle.surface_strokes:

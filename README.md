@@ -1,13 +1,13 @@
 # Lost Coast
 
-## Versão 2.03
+## Versão 2.04
 
-O repouso aquático do Arthur mantém as pernadas alternadas com os joelhos mais próximos. Os pés completam a virada depois das pernas, e as mãos mudam de direção suavemente nas varreduras junto à superfície.
+Na natação de superfície, Arthur fica na horizontal, alterna as braçadas e vira o rosto de lado para respirar. A fase submersa da braçada dá impulso. A resistência da água reduz a velocidade entre as puxadas e durante o retorno ao repouso flutuante.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-203/Lost-Coast-2.03-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-204/Lost-Coast-2.04-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo do repouso flutuante](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-203/Arthur-Repouso-Flutuante-2.03.mp4)
-- [Versão 2.02](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-202)
+- [Vídeo da natação na superfície](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-204/Arthur-Nado-Na-Superficie-2.04.mp4)
+- [Versão 2.03](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-203)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

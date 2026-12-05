@@ -4,6 +4,7 @@ const Gait := preload("res://scripts/MarchaArthur.gd")
 const Feet := preload("res://scripts/ApoioDosPes.gd")
 const Beach := preload("res://scripts/Beach.gd")
 const SwimIdle := preload("res://scripts/RepousoAquatico.gd")
+const SwimForward := preload("res://scripts/NadoDeSuperficie.gd")
 const SURFACE_DRAFT := .82
 const SPEED := 3.10
 const VERTICAL_SPEED := 2.75
@@ -20,6 +21,7 @@ var pitch := 0.0
 var gait: Gait
 var rig: Skeleton3D
 var idle: SwimIdle
+var forward: SwimForward
 var idle_waterline := 0.0
 var limbs: Array[PackedInt32Array] = []
 var entry_age := -1.
@@ -53,6 +55,7 @@ func _init(controller: Gait, support: Feet) -> void:
 	gait = controller
 	rig = gait.skeleton
 	idle = SwimIdle.new(gait, support)
+	forward = SwimForward.new(gait, support)
 	entry_weights.resize(rig.get_bone_count())
 	for side in [".L", ".R"]:
 		var row := PackedInt32Array()
@@ -62,6 +65,7 @@ func _init(controller: Gait, support: Feet) -> void:
 
 
 func begin(submersion: float, from_stance: bool, speed: float) -> void:
+	forward.reset()
 	entry_age = -1.
 	if exiting:
 		return_land_mix = land_mix
@@ -200,13 +204,19 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	var at_surface := 1. - smoothstep(.045, .22, draft - SURFACE_DRAFT)
 	var resting := direction.length_squared() < .012 and absf(lift) < .12 and not entering and return_age < 0.
 	idle.advance(delta, still * at_surface if resting else 0.)
+	var stroke_surface := at_surface * (1.0 - smoothstep(.10, .48, -lift)) if not entering and return_age < 0. else 0.
+	var propulsion := forward.drive(delta, direction, horizontal, stroke_surface, actor.model.rotation.y)
 	idle_waterline = lerpf(water_level, local_surface, .42)
 	var face_offset := rig.to_global(rig.get_bone_global_pose(gait.head).origin).y - actor.global_position.y + .105
 	var freeboard_draft := clampf(face_offset - .115, .69, .95)
+	var stroke_draft := clampf(face_offset + lerpf(.036, -.178, forward.breath), .53, 1.08)
+	freeboard_draft = lerpf(freeboard_draft, stroke_draft, forward.weight)
 	var resting_draft := clampf(face_offset - .272, .91, 1.38)
 	freeboard_draft = lerpf(freeboard_draft, resting_draft, idle.weight)
 	var immersion_goal := lerpf(draft, freeboard_draft, floating)
 	var surface_target := lerpf(water_level, local_surface + .13 * wave_speed, .75 * idle.weight)
+	surface_target = lerpf(surface_target, lerpf(water_level, local_surface, .43) + .078 * wave_speed,
+			forward.weight * (1.0 - idle.weight))
 	var local_crest := maxf(0., local_surface - water_level)
 	surface_target += idle.weight * minf(.045, local_crest * .34)
 	var goal_y := surface_target - immersion_goal
@@ -223,6 +233,7 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	if entering:
 		swim_speed = lerpf(clampf(entry_speed, .48, SPEED), SPEED, smoothstep(0., .69, entry_age))
 	horizontal = horizontal.move_toward(direction * swim_speed, (5.4 if not direction.is_zero_approx() else 5.8) * delta)
+	horizontal = horizontal.lerp(propulsion, stroke_surface)
 	var current := actor.global_position
 	var edge := map_limit - EDGE_MARGIN
 	var next := (current + horizontal * delta).clamp(Vector3(-edge, -INF, -edge), Vector3(edge, INF, edge))
@@ -274,6 +285,7 @@ func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) ->
 		aim(row[1], row[2], forearm_dir)
 		turn(row[3], Basis(Vector3.RIGHT, sin(phase * 2.0 + i * PI) * lerpf(.17, .34, travel)))
 		turn(row[4], Basis(Vector3.RIGHT, -.15 - maxf(0.0, sin(phase * 2.0 + i * PI)) * .36))
+	forward.pose(delta, idle_waterline, waves, speed)
 	idle.pose(idle_waterline, waves, vertical)
 	if entering:
 		blend_entry_pose(delta)
