@@ -130,6 +130,8 @@ func connect_water_hold(button: Button, direction: float) -> void:
 	button.button_down.connect(func() -> void:
 		if actor.swimmer.active:
 			water_mouse = direction
+			if direction < 0.0:
+				actor.request_dive()
 	)
 	button.button_up.connect(func() -> void:
 		if water_mouse == direction:
@@ -319,6 +321,8 @@ func _physics_process(delta: float) -> void:
 		var bottom: float = maxf(0., waterline - beach.surface(point))
 		var edge := maxf(absf(point.x), absf(point.y)) > Seabed.LIMIT - 8.0
 		depth_label.text = "Limite do mapa" if edge else ("Prof. · %.1f m" % below if below > .25 else "Fundo · %.1f m" % bottom)
+		if actor.swimmer.dive.denied > 0.0:
+			depth_label.text = "Sem espaço para mergulhar"
 	if first_person:
 		camera.position = actor.global_position + Vector3.UP * actor.eye_height()
 		camera.rotation = Vector3(tilt, heading, 0.0)
@@ -400,6 +404,7 @@ func tap_ground_action(screen: Vector2, finger := NO_FINGER) -> bool:
 			water_fingers[finger] = 1.0
 		elif crouch_button.get_global_rect().has_point(screen):
 			water_fingers[finger] = -1.0
+			actor.request_dive()
 		elif perspective_button.get_global_rect().has_point(screen):
 			toggle_perspective()
 		else:
@@ -431,6 +436,8 @@ func _unhandled_input(event: InputEvent) -> void :
 				toggle_run()
 			KEY_CTRL, KEY_C:
 				toggle_crouch()
+			KEY_Q:
+				actor.request_dive()
 			_:
 				return
 		get_viewport().set_input_as_handled()

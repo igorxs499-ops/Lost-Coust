@@ -1,13 +1,13 @@
 # Lost Coast
 
-## Versão 2.05
+## Versão 2.06
 
-Arthur alonga as braçadas e bate as pernas a partir do quadril. A mão deixa espuma e ondulações ao entrar na água, e as ondas normais da enseada têm menos altura. Na água rasa, caminhar e correr compartilham a mesma passada com velocidades diferentes. O salto começa com apoio no fundo e produz respingos na saída e na aterrissagem.
+Na superfície, toque em **Mergulhar** para inclinar o tronco, levantar o quadril e entrar de cabeça com um impulso das pernas. Os respingos aparecem ao cruzar a linha d’água, e as bolhas acompanham a entrada. Arthur precisa de profundidade e espaço livre à frente. O comando **Subir** interrompe a entrada e leva Arthur de volta à superfície.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-205/Lost-Coast-2.05-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-206/Lost-Coast-2.06-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo da natação, corrida e salto na água](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-205/Lost-Coast-Movimento-Na-Agua-2.05.mp4)
-- [Versão 2.04](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-204)
+- [Vídeo da entrada do mergulho](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-206/Arthur-Mergulho-2.06.mp4)
+- [Versão 2.05](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-205)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

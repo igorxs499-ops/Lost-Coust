@@ -2,6 +2,7 @@ extends Node3D
 const Surf:= preload("res://scripts/Arrebentacao.gd")
 const Beach:= preload("res://scripts/Beach.gd")
 const FootSpray := preload("res://scripts/RespingosDaMarcha.gd")
+const DiveBubbles := preload("res://scripts/BolhasDeMergulho.gd")
 
 const SIZE:= Vector2(66.0, 30.0)
 const HALF:= SIZE * 0.5
@@ -38,6 +39,7 @@ var coast:= Surf.new()
 var beach: Beach
 var ripple_center:= Vector2(0.0, -7.0)
 var foot_spray: FootSpray
+var bubbles: DiveBubbles
 var wading_pulses := PackedVector4Array()
 var pulse_flows := PackedVector4Array()
 var pulse_index := 0
@@ -121,6 +123,8 @@ func _physics_process(delta: float) -> void :
 			clear_ripples()
 	if foot_spray != null:
 		foot_spray.advance(delta, surface)
+	if bubbles != null:
+		bubbles.advance(delta, surface)
 	update_wading_waves(delta)
 	for material in materials:
 		material.set_shader_parameter("simulation_time", clock)
@@ -248,18 +252,12 @@ func update_wading_waves(delta: float) -> void:
 
 
 func foot_impact(point: Vector2, motion: Vector3, column: float, foot_velocity: Vector3) -> void:
-	if foot_spray == null:
-		foot_spray = FootSpray.new()
-		foot_spray.name = "RespingosDaMarcha"
-		add_child(foot_spray)
 	var current := wading_current(point)
 	var sweep := (foot_velocity - current).slide(Vector3.UP).limit_length(2.8)
 	var relative := (motion - current * .67).slide(Vector3.UP)
 	var down := clampf(current.y - foot_velocity.y, 0., 1.4)
 	var spray_motion := relative * .72 + sweep * .28
-	if not materials.is_empty():
-		foot_spray.sync_light(materials[0])
-	foot_spray.impact(Vector3(point.x, surface(point), point.y), spray_motion, column, down, current)
+	spray(point, spray_motion, column, down, current)
 
 	var energy := relative.length_squared() * .57 + sweep.length_squared() * .19 + down * down * .72
 	var strength := (.045 + .034 * minf(energy, 2.7)) * smoothstep(.025, .14, column)
@@ -273,6 +271,29 @@ func foot_impact(point: Vector2, motion: Vector3, column: float, foot_velocity: 
 	for material in materials:
 		material.set_shader_parameter("wading_pulses", wading_pulses)
 		material.set_shader_parameter("wading_pulse_flows", pulse_flows)
+
+
+func spray(point: Vector2, motion: Vector3, column: float, down: float, current: Vector3) -> void:
+	if foot_spray == null:
+		foot_spray = FootSpray.new()
+		foot_spray.name = "RespingosDaMarcha"
+		add_child(foot_spray)
+	if not materials.is_empty():
+		foot_spray.sync_light(materials[0])
+	foot_spray.impact(Vector3(point.x, surface(point), point.y), motion, column, down, current)
+
+
+func dive_splash(point: Vector2, heading: Vector3) -> void:
+	spray(point, heading * .48, .70, .24, wading_current(point))
+	treading_ripple(point, .20)
+
+
+func dive_bubbles(point: Vector3, motion: Vector3, count: int) -> void:
+	if bubbles == null:
+		bubbles = DiveBubbles.new()
+		bubbles.name = "BolhasDeMergulho"
+		add_child(bubbles)
+	bubbles.emit_bubbles(point, motion, count)
 
 
 func treading_ripple(point: Vector2, stroke_foam := 0.0) -> void:

@@ -193,6 +193,22 @@ func water_level(point: Vector2) -> float:
 	return ocean.surface(point) if ocean != null else Ocean.LEVEL
 
 
+func request_dive() -> void:
+	if swimmer.active:
+		swimmer.dive.requested = true
+
+
+func dive_clearance(heading: Vector3, minimum: float) -> bool:
+	var origin := Vector2(global_position.x, global_position.z)
+	var ahead := Vector2(heading.x, heading.z)
+	var side := Vector2(-ahead.y, ahead.x) * .27
+	var steady_level := water_transition.mean_level
+	for offset: Vector2 in [Vector2.ZERO, ahead * .65 - side, ahead * .65 + side, ahead * 1.40]:
+		if minf(Ocean.LEVEL, steady_level) - beach.surface(origin + offset) < minimum:
+			return false
+	return not test_move(global_transform, heading * .62 + Vector3.DOWN * .55)
+
+
 func enter_water(submersion: float, from_stance := false) -> void:
 	swimmer.begin(submersion, from_stance, velocity.slide(Vector3.UP).length())
 	wading.reset()
@@ -224,6 +240,7 @@ func exit_water(with_transition := false) -> void:
 		gait.step_phase = .13 + .5 * swimmer.first_boot
 		move_begun = true
 	swimmer.active = false
+	swimmer.dive.reset()
 	for mesh in model_meshes:
 		mesh.layers = (mesh.layers & ~WaterReflection.SKIP_REFLECTION) | 1
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
@@ -282,6 +299,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 				ocean.treading_ripple(Vector2(palm.x, palm.z))
 			for palm in swimmer.forward.surface_strokes:
 				ocean.treading_ripple(Vector2(palm.x, palm.z), .52 * smoothstep(.45, 2.45, horizontal_motion.length()))
+			dive_effects(delta)
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
@@ -479,3 +497,21 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if grounded:
 			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
 	previous_speed = speed
+
+
+func dive_effects(delta: float) -> void:
+	var dive := swimmer.dive
+	if not dive.active or dive.cancelled or dive.elapsed < .21:
+		return
+	var head := skeleton.to_global(skeleton.get_bone_global_pose(gait.head).origin)
+	var point := Vector2(head.x, head.z)
+	var surface := ocean.surface(point)
+	if head.y > surface - .02:
+		return
+	if not dive.splashed:
+		dive.splashed = true
+		ocean.dive_splash(point, dive.heading)
+	dive.next_bubbles -= delta
+	if dive.next_bubbles <= 0.0:
+		dive.next_bubbles += .125
+		ocean.dive_bubbles(head + dive.heading * .081, get_real_velocity(), 4 if dive.elapsed < .88 else 2)

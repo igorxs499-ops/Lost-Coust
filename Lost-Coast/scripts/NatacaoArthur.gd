@@ -5,6 +5,7 @@ const Feet := preload("res://scripts/ApoioDosPes.gd")
 const Beach := preload("res://scripts/Beach.gd")
 const SwimIdle := preload("res://scripts/RepousoAquatico.gd")
 const SwimForward := preload("res://scripts/NadoDeSuperficie.gd")
+const Dive := preload("res://scripts/MergulhoArthur.gd")
 const SURFACE_DRAFT := .82
 const SPEED := 3.10
 const VERTICAL_SPEED := 2.75
@@ -22,6 +23,8 @@ var gait: Gait
 var rig: Skeleton3D
 var idle: SwimIdle
 var forward: SwimForward
+var dive: Dive
+var dive_button := false
 var idle_waterline := 0.0
 var limbs: Array[PackedInt32Array] = []
 var entry_age := -1.
@@ -56,6 +59,7 @@ func _init(controller: Gait, support: Feet) -> void:
 	rig = gait.skeleton
 	idle = SwimIdle.new(gait, support)
 	forward = SwimForward.new(gait, support)
+	dive = Dive.new(gait, support, forward)
 	entry_weights.resize(rig.get_bone_count())
 	for side in [".L", ".R"]:
 		var row := PackedInt32Array()
@@ -66,6 +70,8 @@ func _init(controller: Gait, support: Feet) -> void:
 
 func begin(submersion: float, from_stance: bool, speed: float) -> void:
 	forward.reset()
+	dive.reset()
+	dive_button = false
 	entry_age = -1.
 	if exiting:
 		return_land_mix = land_mix
@@ -94,6 +100,7 @@ func capture_pose() -> void:
 
 
 func begin_exit(support: Feet) -> void:
+	dive.reset()
 	entry_age = -1.
 	capture_pose()
 	outgoing_boots.clear()
@@ -197,9 +204,33 @@ func blend_entry_pose(delta: float) -> void:
 func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		water_level: float, floor_y: float, map_limit: float, wave_speed: float, local_surface: float) -> void:
 	var largest_draft := maxf(SURFACE_DRAFT, water_level - floor_y - .065)
-	draft = clampf(draft - lift * VERTICAL_SPEED * delta, SURFACE_DRAFT, largest_draft)
+	var down := lift < -.22
+	var pressed := (down and not dive_button) or dive.requested
+	dive_button = down
+	dive.requested = false
+	var near_surface := draft <= SURFACE_DRAFT + .175
+	if pressed and lift < .15 and near_surface and not dive.active:
+		var yaw: float = actor.model.rotation.y
+		var heading := Vector3(sin(yaw), 0., cos(yaw))
+		if not entering and return_age < 0.0 and actor.dive_clearance(heading, Dive.MIN_COLUMN):
+			dive.begin(draft, heading)
+		else:
+			dive.denied = 1.1
+	var obstructed: bool = dive.powered and not actor.dive_clearance(dive.heading, Dive.MIN_COLUMN - .18)
+	dive.advance(delta, lift > .22 or obstructed)
+	if obstructed:
+		dive.denied = 1.1
+	if dive.powered:
+		draft = minf(largest_draft, maxf(draft, dive.depth_target()))
+	elif near_surface and lift < 0.0 and (not dive.active or dive.cancelled):
+		lift = 0.0
+	else:
+		draft = clampf(draft - lift * VERTICAL_SPEED * delta, SURFACE_DRAFT, largest_draft)
+	if dive.powered:
+		lift = 0.0
 	var floating := surface_response()
 	var horizontal := actor.velocity.slide(Vector3.UP)
+	var momentum := horizontal
 	var still := 1. - smoothstep(.08, .53, horizontal.length())
 	var at_surface := 1. - smoothstep(.045, .22, draft - SURFACE_DRAFT)
 	var resting := direction.length_squared() < .012 and absf(lift) < .12 and not entering and return_age < 0.
@@ -221,9 +252,13 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	var local_crest := maxf(0., local_surface - water_level)
 	surface_target += idle.weight * minf(.045, local_crest * .34)
 	var goal_y := surface_target - immersion_goal
+	if dive.powered:
+		goal_y += .064 * smoothstep(.04, .25, dive.elapsed) * (1.0 - smoothstep(.25, .46, dive.elapsed))
 	goal_y = lerpf(goal_y, maxf(goal_y, floor_y + .025), floating)
 	var error := goal_y - actor.global_position.y
 	var desired_vertical := clampf(error * 5.4, -VERTICAL_SPEED, VERTICAL_SPEED)
+	if dive.powered:
+		desired_vertical -= .66 * dive.kick()
 	var directed := move_toward(actor.velocity.y, desired_vertical, 9.2 * delta)
 	var lift_force := lerpf(24., 40., idle.weight) * error
 	var damping := lerpf(7.8, 9.9, idle.weight)
@@ -235,6 +270,11 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		swim_speed = lerpf(clampf(entry_speed, .48, SPEED), SPEED, smoothstep(0., .69, entry_age))
 	horizontal = horizontal.move_toward(direction * swim_speed, (5.4 if not direction.is_zero_approx() else 5.8) * delta)
 	horizontal = horizontal.lerp(propulsion, stroke_surface)
+	if dive.powered:
+		var powered := smoothstep(.13, .42, dive.elapsed)
+		var surge := dive.heading * lerpf(.38, 1.53, dive.kick())
+		var glide := momentum.move_toward(surge, (1.45 + 3.45 * dive.kick()) * delta)
+		horizontal = horizontal.lerp(glide, powered)
 	var current := actor.global_position
 	var edge := map_limit - EDGE_MARGIN
 	var next := (current + horizontal * delta).clamp(Vector3(-edge, -INF, -edge), Vector3(edge, INF, edge))
@@ -288,6 +328,7 @@ func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) ->
 		turn(row[4], Basis(Vector3.RIGHT, -.15 - maxf(0.0, sin(phase * 2.0 + i * PI)) * .36))
 	forward.pose(delta, idle_waterline, waves, speed)
 	idle.pose(idle_waterline, waves, vertical)
+	dive.pose()
 	if entering:
 		blend_entry_pose(delta)
 	elif return_age >= 0.:
