@@ -213,7 +213,7 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		var yaw: float = actor.model.rotation.y
 		var heading := Vector3(sin(yaw), 0., cos(yaw))
 		if not entering and return_age < 0.0 and actor.dive_clearance(heading, Dive.MIN_COLUMN):
-			dive.begin(draft, heading)
+			dive.begin(draft, local_surface - actor.global_position.y, heading)
 		else:
 			dive.denied = 1.1
 	var obstructed: bool = dive.powered and not actor.dive_clearance(dive.heading, Dive.MIN_COLUMN - .18)
@@ -253,12 +253,14 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	surface_target += idle.weight * minf(.045, local_crest * .34)
 	var goal_y := surface_target - immersion_goal
 	if dive.powered:
-		goal_y += .064 * smoothstep(.04, .25, dive.elapsed) * (1.0 - smoothstep(.25, .46, dive.elapsed))
+		# During entry use the waterline and hull depth. The head's pose must not lift the physics body.
+		var body_weight := smoothstep(0., .17, dive.elapsed) * (1.0 - smoothstep(.90, Dive.HANDOFF, dive.elapsed))
+		goal_y = lerpf(goal_y, surface_target - dive.immersion_target(), body_weight)
 	goal_y = lerpf(goal_y, maxf(goal_y, floor_y + .025), floating)
 	var error := goal_y - actor.global_position.y
 	var desired_vertical := clampf(error * 5.4, -VERTICAL_SPEED, VERTICAL_SPEED)
 	if dive.powered:
-		desired_vertical -= .66 * dive.kick()
+		desired_vertical -= .52 * dive.kick()
 	var directed := move_toward(actor.velocity.y, desired_vertical, 9.2 * delta)
 	var lift_force := lerpf(24., 40., idle.weight) * error
 	var damping := lerpf(7.8, 9.9, idle.weight)

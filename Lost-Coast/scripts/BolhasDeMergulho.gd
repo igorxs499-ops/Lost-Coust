@@ -48,7 +48,7 @@ func emit_bubbles(point: Vector3, speed: Vector3, count: int) -> void:
 		next = (next + 1) % CAPACITY
 		bubble.position = point + Vector3(random.randf_range(-.09, .09), random.randf_range(-.09, .015), random.randf_range(-.07, .07))
 		bubble.drift = speed.slide(Vector3.UP) * .16 + Vector3(random.randf_range(-.16, .16), random.randf_range(.29, .70), random.randf_range(-.13, .13))
-		bubble.radius = random.randf_range(.021, .052)
+		bubble.radius = random.randf_range(.013, .031)
 		bubble.lifetime = random.randf_range(.65, 1.27)
 		bubble.phase = random.randf_range(0.0, TAU)
 		bubble.age = 0.0

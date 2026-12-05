@@ -24,6 +24,8 @@ var ground_controls: VBoxContainer
 var action_fingers: Dictionary[int, bool] = {}
 var water_fingers: Dictionary[int, float] = {}
 var water_mouse := 0.0
+var dive_camera_blend := 0.0
+var dive_camera_settling := false
 var swimming_controls := false
 var depth_label: Label
 var actor: Arthur
@@ -331,8 +333,18 @@ func _physics_process(delta: float) -> void:
 	var pivot := actor.global_position + Vector3.UP * actor.follow_height()
 	var orbit := yaw_basis * Vector3(0.0, -sin(tilt), cos(tilt))
 	var wanted := pivot + orbit * 3.65
-	if swimming_controls and below > .22:
-		wanted.y = minf(wanted.y, waterline - .23)
+	var submerged_view := float(swimming_controls and below > .22)
+	if actor.swimmer.dive.active:
+		dive_camera_settling = true
+		submerged_view = smoothstep(.09, .74, below)
+	if dive_camera_settling:
+		dive_camera_blend = lerpf(dive_camera_blend, submerged_view, 1.0 - exp(-6.0 * delta))
+		if not actor.swimmer.dive.active and absf(dive_camera_blend - submerged_view) < .004:
+			dive_camera_settling = false
+	else:
+		dive_camera_blend = submerged_view
+	if swimming_controls:
+		wanted.y = lerpf(wanted.y, minf(wanted.y, waterline - .23), dive_camera_blend)
 	var ray_length := pivot.distance_to(wanted)
 	var query := PhysicsRayQueryParameters3D.create(pivot, wanted, 3, [actor.get_rid()])
 	var hit := actor.get_world_3d().direct_space_state.intersect_ray(query)

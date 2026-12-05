@@ -1,13 +1,13 @@
 # Lost Coast
 
-## Versão 2.06
+## Versão 2.07
 
-Na superfície, toque em **Mergulhar** para inclinar o tronco, levantar o quadril e entrar de cabeça com um impulso das pernas. Os respingos aparecem ao cruzar a linha d’água, e as bolhas acompanham a entrada. Arthur precisa de profundidade e espaço livre à frente. O comando **Subir** interrompe a entrada e leva Arthur de volta à superfície.
+Ao tocar em **Mergulhar**, Arthur estende os braços, puxa a água, inclina o tronco e flexiona as pernas antes do impulso. O corpo volta à horizontal logo abaixo da superfície. A câmera cruza a linha d’água gradualmente e as bolhas aparecem em menor quantidade.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-206/Lost-Coast-2.06-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-207/Lost-Coast-2.07-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo da entrada do mergulho](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-206/Arthur-Mergulho-2.06.mp4)
-- [Versão 2.05](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-205)
+- [Vídeo do Duck Dive](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-207/Arthur-Mergulho-2.07.mp4)
+- [Versão 2.06](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-206)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

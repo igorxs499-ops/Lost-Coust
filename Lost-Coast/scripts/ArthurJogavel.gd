@@ -513,5 +513,5 @@ func dive_effects(delta: float) -> void:
 		ocean.dive_splash(point, dive.heading)
 	dive.next_bubbles -= delta
 	if dive.next_bubbles <= 0.0:
-		dive.next_bubbles += .125
-		ocean.dive_bubbles(head + dive.heading * .081, get_real_velocity(), 4 if dive.elapsed < .88 else 2)
+		dive.next_bubbles += .172
+		ocean.dive_bubbles(head + dive.heading * .081, get_real_velocity(), 2 if dive.elapsed < .88 else 1)
