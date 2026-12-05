@@ -8,7 +8,7 @@ const SPEED := 3.10
 const VERTICAL_SPEED := 2.75
 const CAPSULE_HEIGHT := 1.1
 const EDGE_MARGIN := .35
-const EXIT_DEPTH := 1.04
+const ENTRY_DURATION := .88
 const EXIT_DURATION := .94
 const RETURN_DURATION := .32
 
@@ -19,6 +19,10 @@ var pitch := 0.0
 var gait: Gait
 var rig: Skeleton3D
 var limbs: Array[PackedInt32Array] = []
+var entry_age := -1.
+var entry_speed := 0.
+var entry_lead := 0
+var entry_weights := PackedFloat32Array()
 var exit_age := -1.
 var return_age := -1.
 var return_land_mix := 0.
@@ -26,9 +30,13 @@ var land_mix: float:
 	get:
 		if exiting:
 			return smoothstep(0., EXIT_DURATION, exit_age)
+		if entering:
+			return 1. - smoothstep(0., ENTRY_DURATION, entry_age)
 		if active:
 			return return_land_mix * (1. - smoothstep(0., RETURN_DURATION, return_age)) if return_age >= 0. else 0.
 		return 1.
+var entering: bool:
+	get: return entry_age >= 0.
 var exiting: bool:
 	get: return exit_age >= 0.
 var first_boot := 0
@@ -41,6 +49,7 @@ var exit_boot_targets := PackedVector3Array()
 func _init(controller: Gait) -> void:
 	gait = controller
 	rig = gait.skeleton
+	entry_weights.resize(rig.get_bone_count())
 	for side in [".L", ".R"]:
 		var row := PackedInt32Array()
 		for part in ["UpperArm", "Forearm", "Hand", "Thigh", "Shin"]:
@@ -48,16 +57,22 @@ func _init(controller: Gait) -> void:
 		limbs.append(row)
 
 
-func begin(submersion: float) -> void:
+func begin(submersion: float, from_stance: bool, speed: float) -> void:
+	entry_age = -1.
 	if exiting:
 		return_land_mix = land_mix
 		capture_pose()
 		return_age = 0.
+	elif from_stance:
+		capture_pose()
+		entry_age = 0.0
+		entry_speed = speed
+		entry_lead = 0 if gait.step_phase < .5 else 1
 	exit_age = -1.
 	active = true
-	draft = maxf(SURFACE_DRAFT, submersion)
+	draft = SURFACE_DRAFT if entering else maxf(SURFACE_DRAFT, submersion)
 	pitch = deg_to_rad(45.)
-	clock = 0.0
+	clock = PI * float(entry_lead) if entering else 0.0
 
 
 func capture_pose() -> void:
@@ -69,6 +84,7 @@ func capture_pose() -> void:
 
 
 func begin_exit(support: Feet) -> void:
+	entry_age = -1.
 	capture_pose()
 	outgoing_boots.clear()
 	exit_boot_targets.clear()
@@ -83,17 +99,22 @@ func begin_exit(support: Feet) -> void:
 	return_age = -1.
 
 
-func blend_from_pose(mix: float) -> void:
+func blend_from_pose(mix: float, weights := PackedFloat32Array()) -> void:
 	for bone in outgoing_rotations.size():
 		var target := rig.get_bone_pose_rotation(bone)
-		rig.set_bone_pose_rotation(bone, outgoing_rotations[bone].slerp(target, mix))
+		var amount := mix if weights.is_empty() else weights[bone]
+		rig.set_bone_pose_rotation(bone, outgoing_rotations[bone].slerp(target, amount))
 	for i in outgoing_positions.size():
 		var bone: int = [gait.hips, gait.spine, gait.chest][i]
 		rig.set_bone_pose_position(bone, outgoing_positions[i].lerp(rig.get_bone_pose_position(bone), mix))
 
 
 func finish_exit_pose(delta: float, grounded: bool, support: Feet, beach: Beach) -> void:
-	exit_age += delta
+	# While reaching down, wait for support before finishing the rise.
+	if grounded:
+		exit_age += delta
+	elif exit_age < .43:
+		exit_age = minf(exit_age + delta, .43)
 	if exit_age >= EXIT_DURATION:
 		exit_age = -1.
 		return
@@ -142,24 +163,61 @@ func finish_exit_pose(delta: float, grounded: bool, support: Feet, beach: Beach)
 			rig.set_bone_pose_rotation(joint, swimming_rotations[j].slerp(rig.get_bone_pose_rotation(joint), guide_weight))
 
 
+func blend_entry_pose(delta: float) -> void:
+	entry_age += delta
+	if entry_age >= ENTRY_DURATION:
+		entry_age = -1.
+		return
+
+	var mix := smoothstep(0., ENTRY_DURATION, entry_age)
+	var trunk := smoothstep(.01, .78, entry_age)
+	entry_weights.fill(mix)
+	for bone in [gait.hips, gait.spine, gait.chest]:
+		entry_weights[bone] = trunk
+	for i in limbs.size():
+		var row := limbs[i]
+		var delay := .047 if i == entry_lead else 0.
+		var push := smoothstep(.074 + delay, .82 + delay, entry_age)
+		var reach := smoothstep(.10, .86, entry_age)
+		for j in row.size():
+			entry_weights[row[j]] = push if j >= 3 else reach
+	blend_from_pose(mix, entry_weights)
+
+
 func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
-		water_level: float, floor_y: float, map_limit: float) -> void:
+		water_level: float, floor_y: float, map_limit: float, wave_speed: float) -> void:
 	var largest_draft := maxf(SURFACE_DRAFT, water_level - floor_y - .065)
 	draft = clampf(draft - lift * VERTICAL_SPEED * delta, SURFACE_DRAFT, largest_draft)
-	var goal_y := water_level - draft
-	var vertical := clampf((goal_y - actor.global_position.y) * 5.4, -VERTICAL_SPEED, VERTICAL_SPEED)
+	var floating := surface_response()
+	var face_offset := rig.to_global(rig.get_bone_global_pose(gait.head).origin).y - actor.global_position.y + .105
+	var freeboard_draft := clampf(face_offset - .115, .69, .95)
+	var immersion_goal := lerpf(draft, freeboard_draft, floating)
+	var goal_y := water_level - immersion_goal
+	goal_y = lerpf(goal_y, maxf(goal_y, floor_y + .025), floating)
+	var error := goal_y - actor.global_position.y
+	var desired_vertical := clampf(error * 5.4, -VERTICAL_SPEED, VERTICAL_SPEED)
+	var directed := move_toward(actor.velocity.y, desired_vertical, 9.2 * delta)
+	var acceleration := clampf(24. * error + 7.8 * (.71 * wave_speed - actor.velocity.y), -9.0, 9.0)
+	var buoyant := clampf(actor.velocity.y + acceleration * delta, -1.52, 1.52)
 	var horizontal := actor.velocity.slide(Vector3.UP)
-	horizontal = horizontal.move_toward(direction * SPEED, (5.4 if not direction.is_zero_approx() else 5.8) * delta)
+	var swim_speed := SPEED
+	if entering:
+		swim_speed = lerpf(clampf(entry_speed, .48, SPEED), SPEED, smoothstep(0., .69, entry_age))
+	horizontal = horizontal.move_toward(direction * swim_speed, (5.4 if not direction.is_zero_approx() else 5.8) * delta)
 	var current := actor.global_position
 	var edge := map_limit - EDGE_MARGIN
 	var next := (current + horizontal * delta).clamp(Vector3(-edge, -INF, -edge), Vector3(edge, INF, edge))
 	actor.velocity.x = (next.x - current.x) / delta
 	actor.velocity.z = (next.z - current.z) / delta
-	actor.velocity.y = move_toward(actor.velocity.y, vertical, 9.2 * delta)
+	actor.velocity.y = lerpf(directed, buoyant, floating)
 	actor.move_and_slide()
 
 
-func pose(delta: float, speed: float, vertical: float) -> void:
+func surface_response() -> float:
+	return 1. - smoothstep(.055, .52, draft - SURFACE_DRAFT)
+
+
+func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) -> void:
 	var travel := smoothstep(.05, SPEED, speed)
 	var submerged := smoothstep(.15, .75, draft - SURFACE_DRAFT)
 	clock += delta * lerpf(3.2, 6.8, travel)
@@ -175,9 +233,12 @@ func pose(delta: float, speed: float, vertical: float) -> void:
 	var hip := gait.rest[gait.hips]
 	hip.y = lerpf(.68, .54, submerged) + bob
 	rig.set_bone_pose_position(gait.hips, hip)
-	turn(gait.hips, Basis(Vector3.RIGHT, pitch))
+	var floating := surface_response()
+	var face_pitch := pitch - atan(waves.x) * .69 * floating
+	var roll := atan(waves.y) * .72 * floating
+	turn(gait.hips, Basis(Vector3.RIGHT, face_pitch) * Basis(Vector3.BACK, roll))
 	turn(gait.spine, Basis(Vector3.RIGHT, deg_to_rad(-8.)))
-	turn(gait.head, Basis(Vector3.RIGHT, deg_to_rad(-23.)))
+	turn(gait.head, Basis(Vector3.RIGHT, deg_to_rad(-23.)) * Basis(Vector3.BACK, -roll * .50))
 
 	for i in limbs.size():
 		var row := limbs[i]
@@ -194,7 +255,9 @@ func pose(delta: float, speed: float, vertical: float) -> void:
 		aim(row[1], row[2], forearm_dir)
 		turn(row[3], Basis(Vector3.RIGHT, sin(phase * 2.0 + i * PI) * lerpf(.17, .34, travel)))
 		turn(row[4], Basis(Vector3.RIGHT, -.15 - maxf(0.0, sin(phase * 2.0 + i * PI)) * .36))
-	if return_age >= 0.:
+	if entering:
+		blend_entry_pose(delta)
+	elif return_age >= 0.:
 		return_age += delta
 		blend_from_pose(smoothstep(0., RETURN_DURATION, return_age))
 		if return_age >= RETURN_DURATION:

@@ -24,6 +24,7 @@ const Ocean := preload("res://scripts/Ocean.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
 const Swim := preload("res://scripts/NatacaoArthur.gd")
 const Wading := preload("res://scripts/MarchaNaAgua.gd")
+const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 
 @onready var model: Node3D = $Modelo
 @onready var animator: AnimationPlayer = $Modelo.find_child("AnimationPlayer", true, false)
@@ -34,6 +35,8 @@ var beach: Beach
 var ocean: Ocean
 var swimmer: Swim
 var wading: Wading
+var water_transition := WaterTransition.new()
+var last_water_support := 0.
 var spawn := Vector3.ZERO
 var desired_yaw := PI
 var yaw_rate := 0.0
@@ -89,7 +92,10 @@ func set_controlled(controlled: bool) -> void:
 		if swimmer.active:
 			exit_water()
 		swimmer.exit_age = -1.
+		swimmer.entry_age = -1.
 		swimmer.return_age = -1.
+		water_transition.reset()
+		last_water_support = 0.
 		if stand.active:
 			stand.active = false
 			crouching = true
@@ -183,9 +189,9 @@ func water_level(point: Vector2) -> float:
 	return ocean.surface(point) if ocean != null else Ocean.LEVEL
 
 
-func enter_water(submersion: float) -> void:
+func enter_water(submersion: float, from_stance := false) -> void:
+	swimmer.begin(submersion, from_stance, velocity.slide(Vector3.UP).length())
 	wading.reset()
-	swimmer.begin(submersion)
 	jump.reset()
 	foot_support.reset()
 	stand.active = false
@@ -198,8 +204,13 @@ func enter_water(submersion: float) -> void:
 	walking = false
 	yaw_rate = 0.
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-	(capsule.shape as CapsuleShape3D).height = Swim.CAPSULE_HEIGHT
-	capsule.position.y = Swim.CAPSULE_HEIGHT * .5 + .001
+	if not swimmer.entering:
+		resize_water_capsule(Swim.CAPSULE_HEIGHT)
+
+
+func resize_water_capsule(height: float) -> void:
+	(capsule.shape as CapsuleShape3D).height = height
+	capsule.position.y = height * .5 + .001
 
 
 func exit_water(with_transition := false) -> void:
@@ -223,20 +234,34 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		var floor_y := beach.surface(water_point)
 		var depth := level - floor_y
 		var submersion := level - global_position.y
-		# Use the shoreline depth for mode changes. A breaking wave can
-		# change immersion without moving the bottom away from the boots.
 		var bed_depth := Ocean.LEVEL - floor_y
-		if swimmer.active and bed_depth < Swim.EXIT_DEPTH and global_position.y - floor_y < .34:
-			exit_water(true)
-		elif not swimmer.active and bed_depth > 1.15 and depth > 1.15 and submersion > 1.02:
-			enter_water(submersion)
+		if swimmer.active or swimmer.exiting or bed_depth > .66:
+			water_transition.measure(delta, ocean, water_point, level, model.rotation.y)
+			var average_depth := water_transition.mean_level - floor_y
+			if swimmer.active:
+				var reach := bed_depth <= 1.02 and water_transition.reachable_bottom(self, model.rotation.y)
+				if water_transition.confirm_exit(delta, bed_depth, average_depth, reach):
+					exit_water(true)
+			else:
+				var planted := water_transition.planted_boot(self, foot_support, beach)
+				last_water_support = .56 if planted or is_on_floor() else maxf(0., last_water_support - delta)
+				var immersion_mean := water_transition.mean_level - global_position.y
+				if water_transition.confirm_entry(delta, bed_depth, average_depth, immersion_mean, planted):
+					enter_water(submersion, last_water_support > 0. or wading.weight > .05)
+		elif water_transition.has_sample:
+			water_transition.reset()
+			last_water_support = 0.
 		if swimmer.active:
-			swimmer.move(delta, self, direction, water_axis, lerpf(Ocean.LEVEL, level, .42), floor_y, Seabed.LIMIT)
+			if swimmer.entering:
+				resize_water_capsule(lerpf(Swim.CAPSULE_HEIGHT, STANDING_HEIGHT, swimmer.land_mix))
+			var legacy_level := lerpf(Ocean.LEVEL, level, .42)
+			var wave_level := lerpf(legacy_level, water_transition.surface_level, swimmer.surface_response())
+			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT, water_transition.surface_speed)
 			var horizontal_motion := get_real_velocity().slide(Vector3.UP)
 			if horizontal_motion.length_squared() > .025:
 				desired_yaw = atan2(horizontal_motion.x, horizontal_motion.z)
 			model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-7.5 * delta))
-			swimmer.pose(delta, horizontal_motion.length(), get_real_velocity().y)
+			swimmer.pose(delta, horizontal_motion.length(), get_real_velocity().y, water_transition.wave_tilt)
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
@@ -246,8 +271,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		var height := lerpf(Swim.CAPSULE_HEIGHT, STANDING_HEIGHT, swimmer.land_mix)
 		var extension := height - (capsule.shape as CapsuleShape3D).height
 		if extension > .001 and not test_move(global_transform, Vector3.UP * extension):
-			(capsule.shape as CapsuleShape3D).height = height
-			capsule.position.y = height * .5 + .001
+			resize_water_capsule(height)
 	else:
 		adjust_stance(delta)
 	var goal_speed: float = SPEEDS[pace]
@@ -331,6 +355,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	if global_position.y < recovery_floor:
 		global_position = spawn
 		swimmer.exit_age = -1.
+		water_transition.reset()
+		last_water_support = 0.
 		jump.reset()
 		velocity = Vector3.ZERO
 		previous_speed = 0.

@@ -1,12 +1,13 @@
 # Lost Coast
 
-## Versão 1.99
+## Versão 2.00
 
-Ao sair da água rasa para a areia, Arthur mantém o ritmo da mesma passada. A caminhada em terra herda o ponto de apoio da bota até o pé se soltar do fundo.
+Arthur passa da caminhada aquática para a natação à medida que perde o apoio. Ao alcançar o fundo novamente, as botas procuram o chão e o tronco se ergue. A profundidade média e um intervalo de confirmação evitam trocas de modo causadas por cristas e vales passageiros. Na superfície, o corpo acompanha a altura e a inclinação das ondas.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-199/Lost-Coast-1.99-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-200/Lost-Coast-2.00-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Antes e depois da saída para a areia](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-199/Arthur-saida-para-a-areia-1.99.mp4)
+- [Vídeo das transições e da flutuação](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-200/Arthur-transicoes-aquaticas-2.00.mp4)
+- [Versão 1.99](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-199)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 
