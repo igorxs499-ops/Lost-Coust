@@ -35,6 +35,7 @@ var take_time := 0.0
 var prepare_from := 0.0
 var jump_toes := PackedInt32Array()
 var launch_speed := 0.0
+var water_load := 0.0
 var air_time := 0.0
 var descent_time := 0.0
 var descending := false
@@ -90,6 +91,7 @@ func reset() -> void:
 	state = State.GROUND
 	requested = false
 	impact_speed = 0.
+	water_load = 0.
 	take = null
 	clear_contacts()
 
@@ -105,10 +107,14 @@ func enter(next: State, motion: Gait.Clip, seconds: float) -> void:
 	from_hip = gait.skeleton.get_bone_pose_position(gait.hips)
 
 
-func before_move(delta: float, grounded: bool, upright: bool, speed: float, gravity: float) -> float:
+func before_move(delta: float, grounded: bool, upright: bool, speed: float, gravity: float,
+		immersion := 0.0, water_run := false) -> float:
 	elapsed += delta
 	if requested and grounded and upright and state == State.GROUND:
 		take_style = style_at(speed)
+		water_load = smoothstep(.055, 1.08, immersion)
+		if water_load > .04 and water_run and speed > .85:
+			take_style = 2
 		# Both moving jumps use the single-foot plant and forward recovery from the run.
 		take = jumps[0] if take_style == 0 else jumps[2]
 		prepare_from = 0.
@@ -128,7 +134,8 @@ func before_move(delta: float, grounded: bool, upright: bool, speed: float, grav
 		# Keep the walking arc lower while using the running take's contact markers.
 		var captured_flight := (take.contact - take.launch) * (.94 if take_style == 1 else 1.)
 		# The half-tick correction accounts for gravity starting after toe-off.
-		launch_speed = .5 * gravity * (clampf(captured_flight, .38, .72) - delta)
+		preparation_rate *= 1.0 - .24 * water_load
+		launch_speed = .5 * gravity * (clampf(captured_flight, .38, .72) - delta) * (1.0 - .21 * water_load)
 		take_time = prepare_from
 		enter(State.PREPARE, take.clip, (take.launch - prepare_from) / preparation_rate)
 		clear_contacts()

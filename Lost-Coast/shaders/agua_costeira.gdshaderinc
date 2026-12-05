@@ -15,7 +15,7 @@ uniform sampler2D reflection_image : filter_linear, repeat_disable;
 uniform mat4 reflection_projection;
 uniform bool reflection_visible = false;
 uniform vec3 treading_area = vec3(0.0, 0.0, -1.0);
-uniform vec3 treading_pulses[4];
+uniform vec4 treading_pulses[4];
 varying vec3 water_pos;
 
 bool over_beach(vec2 p) {
@@ -237,17 +237,23 @@ void fragment() {
 		slope+=vec2(local_ripple(p+ripple_delta)-local_ripple(p-ripple_delta),
 			local_ripple(p+ripple_delta.yx)-local_ripple(p-ripple_delta.yx))/1.2;
 	}
+	float stroke_foam = 0.0;
 	vec2 treading_offset = p - treading_area.xy;
 	if (simulation_time < treading_area.z && water_meters < 24.0 && dot(treading_offset,treading_offset) < 5.5) {
 		for (int i = 0; i < 4; i++) {
-			vec3 pulse = treading_pulses[i];
+			vec4 pulse = treading_pulses[i];
 			float age = simulation_time - pulse.z;
 			if (pulse.z > 0.0 && age >= 0.0 && age < 1.15) {
 				vec2 outward = p - pulse.xy;
 				float r = length(outward);
-				float d = (r - (.12 + .79 * age)) / (.065 + .041 * age);
+				float d = (r - (.12 + .79 * age + pulse.w * .37 * age)) / (.065 + .041 * age);
 				float fade = smoothstep(0.0, .09, age) * (1.0 - smoothstep(.24, 1.15, age));
-				slope += outward / max(.04, r) * d * exp(-d * d) * fade * .18;
+				slope += outward / max(.04, r) * d * exp(-d * d) * fade * (.18 + .13 * pulse.w);
+				if (pulse.w > .001 && age < .61 && r < .72) {
+					float flecks = smoothstep(.37, .74, foam_noise(p * 22.0 + outward * age * 1.7));
+					float edge = exp(-3.4 * d * d) * (1.0 - smoothstep(.28, .61, age));
+					stroke_foam = max(stroke_foam, edge * fade * flecks * pulse.w * .48);
+				}
 			}
 		}
 	}
@@ -377,6 +383,7 @@ void fragment() {
 #endif
 	}
 	foam*=smoothstep(.027,.062,depth)*coast;
+	foam=max(foam,stroke_foam);
 #ifdef SWASH_FILM
 	foam=max(foam,lip*smoothstep(.008,.027,depth));
 #endif

@@ -21,6 +21,7 @@ const DECELERATION := 7.0
 const GRAVITY := 9.8
 const Beach := preload("res://scripts/Beach.gd")
 const Ocean := preload("res://scripts/Ocean.gd")
+const WaterReflection := preload("res://scripts/ReflexoCosteiro.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
 const Swim := preload("res://scripts/NatacaoArthur.gd")
 const Wading := preload("res://scripts/MarchaNaAgua.gd")
@@ -37,6 +38,7 @@ var swimmer: Swim
 var wading: Wading
 var water_transition := WaterTransition.new()
 var last_water_support := 0.
+var held_water_lift := false
 var spawn := Vector3.ZERO
 var desired_yaw := PI
 var yaw_rate := 0.0
@@ -96,6 +98,7 @@ func set_controlled(controlled: bool) -> void:
 		swimmer.return_age = -1.
 		water_transition.reset()
 		last_water_support = 0.
+		held_water_lift = false
 		if stand.active:
 			stand.active = false
 			crouching = true
@@ -170,7 +173,8 @@ func eye_height() -> float:
 
 func follow_height() -> float:
 	var upright_follow := lerpf(1.24, 0.93, smoothstep(0., 1., stance))
-	return lerpf(lerpf(.62, .86, swimmer.idle.weight), upright_follow, swimmer.land_mix)
+	var water_follow := lerpf(.62 + .14 * swimmer.forward.weight, .86, swimmer.idle.weight)
+	return lerpf(water_follow, upright_follow, swimmer.land_mix)
 
 
 func set_first_person(enabled: bool) -> void:
@@ -199,10 +203,11 @@ func enter_water(submersion: float, from_stance := false) -> void:
 	stance = 0.
 	was_low = false
 	stealth.update(0., 0., 0., 0., Vector2.ZERO, false)
-	pace = 0
 	traction = Vector3.ZERO
 	walking = false
 	yaw_rate = 0.
+	for mesh in model_meshes:
+		mesh.layers = (mesh.layers & ~1) | WaterReflection.SKIP_REFLECTION
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	if not swimmer.entering:
 		resize_water_capsule(Swim.CAPSULE_HEIGHT)
@@ -219,6 +224,8 @@ func exit_water(with_transition := false) -> void:
 		gait.step_phase = .13 + .5 * swimmer.first_boot
 		move_begun = true
 	swimmer.active = false
+	for mesh in model_meshes:
+		mesh.layers = (mesh.layers & ~WaterReflection.SKIP_REFLECTION) | 1
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	velocity.y = minf(0., velocity.y)
 	previous_speed = velocity.slide(Vector3.UP).length()
@@ -227,6 +234,8 @@ func exit_water(with_transition := false) -> void:
 
 
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
+	var pressed_water_lift := water_axis > .25 and not held_water_lift
+	held_water_lift = water_axis > .25
 	var immersion := 0.0
 	var water_point := Vector2(global_position.x, global_position.z)
 	if ocean != null:
@@ -246,7 +255,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 				var planted := water_transition.planted_boot(self, foot_support, beach)
 				last_water_support = .56 if planted or is_on_floor() else maxf(0., last_water_support - delta)
 				var immersion_mean := water_transition.mean_level - global_position.y
-				if water_transition.confirm_entry(delta, bed_depth, average_depth, immersion_mean, planted):
+				var rising := jump.state == JumpMotion.State.AIR and velocity.y > 0.0
+				if water_transition.confirm_entry(delta, bed_depth, average_depth, immersion_mean, planted) and not rising:
 					enter_water(submersion, last_water_support > 0. or wading.weight > .05)
 		elif water_transition.has_sample:
 			water_transition.reset()
@@ -254,6 +264,10 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if swimmer.active:
 			if swimmer.entering:
 				resize_water_capsule(lerpf(Swim.CAPSULE_HEIGHT, STANDING_HEIGHT, swimmer.land_mix))
+			elif pressed_water_lift and swimmer.draft > Swim.SURFACE_DRAFT + .24 and velocity.y < .25:
+				# A single push on the bottom, then continue through the normal swimming control.
+				if global_position.y - floor_y < .16 and water_transition.reachable_bottom(self, model.rotation.y):
+					velocity.y = 1.27
 			var legacy_level := lerpf(Ocean.LEVEL, level, .42)
 			var wave_level := lerpf(legacy_level, water_transition.surface_level, swimmer.surface_response())
 			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT, water_transition.surface_speed, level)
@@ -266,6 +280,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			swimmer.pose(delta, horizontal_motion.length(), get_real_velocity().y, water_transition.wave_tilt)
 			for palm in swimmer.idle.surface_strokes:
 				ocean.treading_ripple(Vector2(palm.x, palm.z))
+			for palm in swimmer.forward.surface_strokes:
+				ocean.treading_ripple(Vector2(palm.x, palm.z), .52 * smoothstep(.45, 2.45, horizontal_motion.length()))
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
@@ -284,7 +300,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var grounded_before := is_on_floor()
 	var can_wade := upright and (grounded_before or leaving_water) and jump.state == JumpMotion.State.GROUND and ocean != null
 	if can_wade:
-		wading.sample(delta, immersion)
+		wading.sample(delta, immersion, running)
 	else:
 		wading.reset()
 	var legacy_water := smoothstep(.48, 1.10, immersion)
@@ -299,7 +315,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		desired = Vector3.ZERO
 
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
-	var takeoff := 0. if leaving_water else jump.before_move(delta, grounded_before, upright, horizontal.length(), GRAVITY)
+	var takeoff := 0. if leaving_water else jump.before_move(delta, grounded_before, upright,
+			horizontal.length(), GRAVITY, immersion, running)
 	var reversing := not desired.is_zero_approx() and horizontal.length() > .26 and horizontal.normalized().dot(desired.normalized()) < -.3
 	var accel := DECELERATION if desired.is_zero_approx() or reversing else ACCELERATION
 	var difference := desired-horizontal
@@ -336,6 +353,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		traction = Vector3.ZERO
 	if can_wade and jump.state == JumpMotion.State.GROUND and wading.depth > Wading.MIN_WET:
 		horizontal = wading.resistance(horizontal, desired, ocean.wading_current(water_point), delta)
+	elif jump.take != null and jump.water_load > 0.:
+		horizontal *= exp(-1.46 * jump.water_load * smoothstep(.025, .72, immersion) * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	velocity.y = 0.0 if grounded_before else velocity.y - GRAVITY * delta
@@ -344,6 +363,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	if takeoff > 0.:
 		velocity.y = takeoff
 		foot_support.reset()
+		if ocean != null and jump.water_load > .015:
+			ocean.foot_impact(water_point, horizontal, immersion, Vector3.DOWN * takeoff * .57)
 	var incoming := velocity.y
 	var snap := floor_snap_length
 	if leaving_water and not grounded_before:
@@ -352,6 +373,11 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		floor_snap_length = 0. if upright and (jump.state != JumpMotion.State.GROUND or incoming < -JumpMotion.FALL_SPEED) else snap
 	move_and_slide()
 	floor_snap_length = snap
+	if ocean != null and jump.state == JumpMotion.State.AIR and not grounded_before and is_on_floor():
+		var landing := Vector2(global_position.x, global_position.z)
+		var column := water_level(landing) - beach.surface(landing)
+		if column > Wading.MIN_WET:
+			ocean.foot_impact(landing, horizontal, column, Vector3.UP * incoming)
 	if not leaving_water:
 		jump.after_move(delta, self, grounded_before, incoming, upright, GRAVITY, foot_support)
 

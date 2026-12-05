@@ -652,6 +652,7 @@ func update_underwater(delta: float, view: Camera3D) -> void:
 
 func refresh_weather_effects(delta: float) -> void:
 	arthur.attention.climate(weather.precipitation, Vector3(weather.wind_direction.x,0.,weather.wind_direction.y)*weather.wind_strength, maxf(0.,day_cycle.solar_direction.y), -sin(day_cycle.longitude), weather.dampness)
+	ocean.weather_swell = .96 + .26 * smoothstep(.32, .92, weather.wind_strength) + .08 * weather.precipitation
 	beach.sand_material.set_shader_parameter("rain_dampness", weather.dampness)
 	vegetation.wind_multiplier = lerpf(.60, 1.75, weather.wind_strength)
 	vegetation.wind_direction = weather.wind_direction

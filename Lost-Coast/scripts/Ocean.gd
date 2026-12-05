@@ -11,13 +11,15 @@ const LEVEL:= 1.72
 const DENSITY:= 1025.0
 const GRAVITY:= 9.8
 const RIPPLE_SPEED:= 2.65
-const DEFAULT_SWELL := 0.57
+const DEFAULT_SWELL := 0.34
+const BREAKER_REFERENCE_SWELL := 0.57
 const WADING_PULSES := 6
 const PULSE_LIFE := 1.22
 
 var clock:= 0.0
 var sea:= DEFAULT_SWELL
 var target_sea:= DEFAULT_SWELL
+var weather_swell := 1.0
 var bands:= PackedVector4Array()
 var phases:= PackedFloat32Array([0.0, 1.4, 3.1, 2.2, 4.8, 0.4])
 var height:= PackedFloat32Array()
@@ -46,7 +48,7 @@ var wake_updated := -1.0
 var wake_strength := 0.0
 var wading_visible := false
 var wake_upload := 0.0
-var treading_pulses := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+var treading_pulses := PackedVector4Array([Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO])
 var treading_index := 0
 
 func connect_beach(ground: Beach) -> void :
@@ -99,8 +101,8 @@ func register(material: ShaderMaterial) -> void :
 
 func _physics_process(delta: float) -> void :
 	clock += delta
-	sea = move_toward(sea, target_sea, delta * 0.42)
-	coast.incoming_scale = sea / DEFAULT_SWELL
+	sea = move_toward(sea, target_sea * weather_swell, delta * 0.42)
+	coast.incoming_scale = sea / BREAKER_REFERENCE_SWELL
 	if beach:
 		surf_time += delta
 		if surf_time >= Surf.STEP - 1e-06:
@@ -273,8 +275,8 @@ func foot_impact(point: Vector2, motion: Vector3, column: float, foot_velocity: 
 		material.set_shader_parameter("wading_pulse_flows", pulse_flows)
 
 
-func treading_ripple(point: Vector2) -> void:
-	treading_pulses[treading_index] = Vector3(point.x, point.y, clock)
+func treading_ripple(point: Vector2, stroke_foam := 0.0) -> void:
+	treading_pulses[treading_index] = Vector4(point.x, point.y, clock, stroke_foam)
 	treading_index = (treading_index + 1) % treading_pulses.size()
 	for material in materials:
 		material.set_shader_parameter("treading_pulses", treading_pulses)

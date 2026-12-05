@@ -1,13 +1,13 @@
 # Lost Coast
 
-## Versão 2.04
+## Versão 2.05
 
-Na natação de superfície, Arthur fica na horizontal, alterna as braçadas e vira o rosto de lado para respirar. A fase submersa da braçada dá impulso. A resistência da água reduz a velocidade entre as puxadas e durante o retorno ao repouso flutuante.
+Arthur alonga as braçadas e bate as pernas a partir do quadril. A mão deixa espuma e ondulações ao entrar na água, e as ondas normais da enseada têm menos altura. Na água rasa, caminhar e correr compartilham a mesma passada com velocidades diferentes. O salto começa com apoio no fundo e produz respingos na saída e na aterrissagem.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-204/Lost-Coast-2.04-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-205/Lost-Coast-2.05-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo da natação na superfície](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-204/Arthur-Nado-Na-Superficie-2.04.mp4)
-- [Versão 2.03](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-203)
+- [Vídeo da natação, corrida e salto na água](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-205/Lost-Coast-Movimento-Na-Agua-2.05.mp4)
+- [Versão 2.04](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-204)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

@@ -4,9 +4,9 @@ const Gait := preload("res://scripts/MarchaArthur.gd")
 const Feet := preload("res://scripts/ApoioDosPes.gd")
 const WRIST_TIMES := [0., .15, .33, .50, .61, .75, .90]
 # Outward distance from the shoulder, height relative to the water, and fore-aft reach.
-const WRIST_PATH := [Vector3(.018, .009, .47), Vector3(.067, -.145, .35),
+const WRIST_PATH := [Vector3(.018, .016, .492), Vector3(.067, -.142, .369),
 		Vector3(.088, -.30, .13), Vector3(.101, -.225, -.20), Vector3(.13, -.066, -.35),
-		Vector3(.241, .174, -.17), Vector3(.149, .151, .23)]
+		Vector3(.231, .202, -.17), Vector3(.139, .178, .245)]
 
 class Arm:
 	var collar: int
@@ -28,6 +28,7 @@ var arms: Array[Arm] = []
 var bones := PackedInt32Array()
 var previous: Array[Quaternion] = []
 var phase := .24
+var last_phase := .24
 var weight := 0.0
 var bearing := 0.0
 var breath := 0.0
@@ -35,6 +36,7 @@ var push := 0.0
 var steering := 0.0
 var waterline := 0.0
 var waterline_ready := false
+var surface_strokes := PackedVector3Array()
 
 
 func _init(controller: Gait, feet: Feet) -> void:
@@ -74,11 +76,13 @@ func _init(controller: Gait, feet: Feet) -> void:
 
 func reset() -> void:
 	phase = .24
+	last_phase = phase
 	weight = 0.
 	breath = 0.
 	push = 0.
 	steering = 0.
 	waterline_ready = false
+	surface_strokes.clear()
 
 
 func drive(delta: float, direction: Vector3, motion: Vector3, surface: float, yaw: float) -> Vector3:
@@ -106,6 +110,7 @@ func drive(delta: float, direction: Vector3, motion: Vector3, surface: float, ya
 	var heading := Vector3(sin(bearing), 0., cos(bearing))
 	var aligned := smoothstep(-.13, .91, heading.dot(direction / maxf(.001, input)))
 	var cadence := lerpf(.43, .72, smoothstep(.18, 2.45, speed))
+	last_phase = phase
 	phase = fposmod(phase + delta * cadence, 3.0)
 	var left := fposmod(phase, 1.0)
 	var right := fposmod(phase + .5, 1.0)
@@ -127,6 +132,7 @@ func pressure(stroke: float) -> float:
 
 
 func pose(delta: float, water_height: float, waves: Vector2, speed: float) -> void:
+	surface_strokes.clear()
 	if weight <= .001:
 		breath = 0.
 		return
@@ -140,9 +146,9 @@ func pose(delta: float, water_height: float, waves: Vector2, speed: float) -> vo
 	waterline_ready = true
 	var since_breath := fposmod(phase - .755 + .75, 1.5) - .75
 	var breath_side := 1.0 if posmod(floori((phase - .755 + .75) / 1.5), 2) == 0 else -1.0
-	breath = smoothstep(-.195, -.06, since_breath) * (1.0 - smoothstep(.058, .22, since_breath))
+	breath = smoothstep(-.22, -.065, since_breath) * (1.0 - smoothstep(.082, .23, since_breath))
 	var rhythmic_roll := sin(TAU * (phase - .52))
-	var hip_roll := rhythmic_roll * .115 - steering * .43
+	var hip_roll := rhythmic_roll * .090 - steering * .39
 	var trim := lerpf(1.23, 1.39, smoothstep(.4, 2.5, speed)) - atan(waves.x) * .29
 	var tilt := Basis(Vector3.RIGHT, trim)
 	var axis := tilt * Vector3.UP
@@ -151,19 +157,26 @@ func pose(delta: float, water_height: float, waves: Vector2, speed: float) -> vo
 	rig.set_bone_pose_position(gait.hips, hips)
 	rotate(gait.hips, Basis(Vector3.BACK, atan(waves.y) * .28) * tilt * Basis(Vector3.UP, hip_roll))
 	rotate(gait.spine, Basis(axis, rhythmic_roll * .055) * Basis(Vector3.RIGHT, -.072))
-	rotate(gait.chest, Basis(axis, rhythmic_roll * .142) * Basis(Vector3.RIGHT, -.048 * breath))
-	rotate(gait.head, Basis(Vector3.UP, breath_side * .25 * breath + steering * .74)
-			* Basis(axis, breath_side * .48 * breath - rhythmic_roll * .21)
-			* Basis(Vector3.RIGHT, -.35 - .26 * breath))
+	rotate(gait.chest, Basis(axis, rhythmic_roll * .166) * Basis(Vector3.RIGHT, -.049 * breath))
+	rotate(gait.head, Basis(Vector3.UP, breath_side * .28 * breath + steering * .74)
+			* Basis(axis, breath_side * .53 * breath - rhythmic_roll * .21)
+			* Basis(Vector3.RIGHT, -.37 - .25 * breath))
 	for i in arms.size():
-		stroke_arm(arms[i], 1.0 if i == 0 else -1.0, fposmod(phase + .5 * i, 1.0))
+		var stroke := fposmod(phase + .5 * i, 1.0)
+		stroke_arm(arms[i], 1.0 if i == 0 else -1.0, stroke)
+		# The leading hand breaks the surface before the catch bears load.
+		if weight > .67 and speed > .55 and stroke >= .09 and fposmod(last_phase + .5 * i, 1.0) < .09:
+			var arm := arms[i]
+			var palm := rig.get_bone_global_pose(arm.hand).origin.lerp(rig.get_bone_global_pose(arm.fingers).origin, .60)
+			if absf(palm.y - waterline) < .30:
+				surface_strokes.append(rig.to_global(palm))
 	for i in support.feet.size():
 		var foot := support.feet[i]
 		var beat := TAU * (phase * 3.0 + .5 * i)
 		var accent := .68 + .24 * cos(TAU * (phase + .5 * i - .12))
-		rotate(foot.thigh, Basis(Vector3.RIGHT, -.051 + .104 * sin(beat) * accent))
-		rotate(foot.shin, Basis(Vector3.RIGHT, .109 + .137 * (.5 + .5 * sin(beat - .74)) * accent))
-		rotate(foot.ankle, Basis(Vector3.RIGHT, .58 + .16 * sin(beat - 1.11) * accent))
+		rotate(foot.thigh, Basis(Vector3.RIGHT, -.051 + .121 * sin(beat) * accent))
+		rotate(foot.shin, Basis(Vector3.RIGHT, .072 + .071 * (.5 + .5 * sin(beat - .83)) * accent))
+		rotate(foot.ankle, Basis(Vector3.RIGHT, .60 + .104 * sin(beat - 1.18) * accent))
 		rotate(foot.toe, Basis(Vector3.RIGHT, .037 + .034 * sin(beat - 1.30)))
 	for i in bones.size():
 		var bone := bones[i]
@@ -174,8 +187,8 @@ func pose(delta: float, water_height: float, waves: Vector2, speed: float) -> vo
 func stroke_arm(arm: Arm, side: float, stroke: float) -> void:
 	var recovery := smoothstep(.56, .72, stroke) * (1.0 - smoothstep(.88, 1.0, stroke))
 	var reach_ahead := cos(TAU * (stroke + .06))
-	rotate(arm.collar, Basis(Vector3.UP, side * .078 * reach_ahead)
-			* Basis(Vector3.BACK, side * .067 * recovery))
+	rotate(arm.collar, Basis(Vector3.UP, side * .088 * reach_ahead)
+			* Basis(Vector3.BACK, side * .071 * recovery))
 	var shoulder := rig.get_bone_global_pose(arm.upper).origin
 	var point := sample_wrist(stroke)
 	var height := clampf(waterline - shoulder.y, -.23, .24)
@@ -184,7 +197,7 @@ func stroke_arm(arm: Arm, side: float, stroke: float) -> void:
 	target_y = lerpf(target_y, minf(target_y, -.259), pull_depth)
 	var ray := Vector3(side * point.x, target_y, point.z)
 	var axis := ray.normalized()
-	var max_reach := arm.length_upper + arm.length_lower - .016
+	var max_reach := arm.length_upper + arm.length_lower - .014
 	var soft_start := max_reach - .08
 	var reach := maxf(.18, ray.length())
 	if reach > soft_start:

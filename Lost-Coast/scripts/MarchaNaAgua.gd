@@ -36,6 +36,7 @@ var phase := 0.0
 var stride := 1.30
 var duty := .63
 var drop := 0.0
+var run_blend := 0.0
 
 
 func _init(base: Gait, support: Support) -> void:
@@ -53,6 +54,7 @@ func reset() -> void:
 	depth = 0.0
 	weight = 0.0
 	drop = 0.0
+	run_blend = 0.0
 	clear_steps()
 
 
@@ -71,15 +73,17 @@ static func speed_fraction(immersion: float) -> float:
 	return SPEED.back()
 
 
-func sample(delta: float, immersion: float) -> void:
+func sample(delta: float, immersion: float, sprinting := false) -> void:
 	depth = lerpf(depth, clampf(immersion, 0., 1.16), 1.0 - exp(-delta * 9.))
+	run_blend = lerpf(run_blend, 1.0 if sprinting else 0.0, 1.0 - exp(-delta * 5.5))
 	if depth < .002 and immersion <= 0.:
 		depth = 0.
 
 
 func regulate_speed(dry_speed: float) -> float:
-	var walk := lerpf(dry_speed, Gait.WALK_SPEED, smoothstep(MIN_WET, .16, depth))
-	return walk * speed_fraction(depth)
+	var run_bonus := lerpf(.37, .17, smoothstep(.15, 1.04, depth))
+	var wet_pace := Gait.WALK_SPEED * (1.0 + run_bonus * run_blend)
+	return lerpf(dry_speed, wet_pace, smoothstep(MIN_WET, .16, depth)) * speed_fraction(depth)
 
 
 # The submerged legs present a growing frontal area. Integrate quadratic
@@ -118,9 +122,11 @@ func advance_cycle(delta: float, travel: float, speed: float) -> bool:
 	var effort := smoothstep(.09, 1.08, depth)
 	var blend := smoothstep(.002, .96, weight)
 	var river_stride := lerpf(1.31, .91, effort) * lerpf(.52, 1., smoothstep(.12, .65, speed))
+	var wet_run := run_blend * (1.0 - .57 * effort) * smoothstep(.67, 1.55, speed)
+	river_stride *= 1.0 + .095 * wet_run
 	var ground_stride := lerpf(.70, Gait.WALK_STRIDE, smoothstep(.10, 1.10, speed))
 	stride = lerpf(ground_stride, river_stride, blend)
-	duty = lerpf(Gait.WALK_SUPPORT, lerpf(.60, .66, effort), blend)
+	duty = lerpf(Gait.WALK_SUPPORT, lerpf(.60, .66, effort) - .046 * wet_run, blend)
 	if entering:
 		phase = gait.step_phase
 	phase = fposmod(phase + travel / stride, 1.)
@@ -218,6 +224,7 @@ func pose_torso(effort: float, blend: float, speed: float) -> void:
 	var push := .5 + .5 * cos(2. * TAU * (step_time - .335))
 	var movement := smoothstep(.055, .49, speed)
 	var rhythm := movement * blend
+	var run_effort := run_blend * smoothstep(.70, 1.60, speed)
 	var hip_turn := cos(TAU * (phase - .075))
 	var shoulder_turn := cos(TAU * (phase - .14))
 	var standing := gait.rest[gait.hips]
@@ -231,7 +238,7 @@ func pose_torso(effort: float, blend: float, speed: float) -> void:
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(gait.repose.rotations[bone], blend))
 	var flex := (.035 * receive - .021 * push) * rhythm
 	gait.rotate_spine(gait.hips, -.013 * receive * rhythm, .057 * hip_turn * rhythm, -.020 * load_side * rhythm)
-	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort) * blend + .59 * flex,
+	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort + 3.2 * run_effort) * blend + .59 * flex,
 			-.039 * shoulder_turn * rhythm, -.025 * chest_side * rhythm)
 	gait.rotate_spine(gait.chest, deg_to_rad(1.7 + 2.8 * effort) * blend + .58 * flex,
 			-.133 * shoulder_turn * rhythm, -.029 * chest_side * rhythm)
@@ -247,8 +254,8 @@ func pose_torso(effort: float, blend: float, speed: float) -> void:
 		var degrees := Vector3.ZERO
 		match joint:
 			0: degrees = Vector3(.9 * swing, -1.9 * side * swing, side * (1.3 - 1.5 * swing))
-			1: degrees = Vector3(-3.2 + swing * lerpf(16., 12., effort), side * .7, side * (4.1 + 2.9 * effort + 1.7 * swing))
-			2: degrees = Vector3(-8.0 - 7.8 * effort - 6.2 * swing, side * (1.8 + .7 * swing), 0.)
+			1: degrees = Vector3(-3.2 + swing * (lerpf(16., 12., effort) + 6.1 * run_effort), side * .7, side * (4.1 + 2.9 * effort + 1.7 * swing))
+			2: degrees = Vector3(-8.0 - 7.8 * effort - 6.2 * swing - 7.7 * run_effort, side * (1.8 + .7 * swing), 0.)
 			3: degrees = Vector3(1.2 + 2.2 * swing, side * 1.0, -side * 1.6)
 		var axes := arm_axes[i]
 		var offset := axes * Basis.from_euler(degrees * (PI / 180.)) * axes.inverse()

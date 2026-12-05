@@ -209,7 +209,8 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	idle_waterline = lerpf(water_level, local_surface, .42)
 	var face_offset := rig.to_global(rig.get_bone_global_pose(gait.head).origin).y - actor.global_position.y + .105
 	var freeboard_draft := clampf(face_offset - .115, .69, .95)
-	var stroke_draft := clampf(face_offset + lerpf(.036, -.178, forward.breath), .53, 1.08)
+	# Keep the recovery visible at the surface. The existing spring still follows local waves.
+	var stroke_draft := clampf(face_offset + lerpf(-.104, -.224, forward.breath), .48, 1.08)
 	freeboard_draft = lerpf(freeboard_draft, stroke_draft, forward.weight)
 	var resting_draft := clampf(face_offset - .272, .91, 1.38)
 	freeboard_draft = lerpf(freeboard_draft, resting_draft, idle.weight)
