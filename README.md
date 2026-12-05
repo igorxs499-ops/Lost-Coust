@@ -1,12 +1,12 @@
 # Lost Coast
 
-## Versão 1.96
+## Versão 1.97
 
-Em águas rasas, Arthur arrasta as botas rentes ao fundo. Ao sair da natação, ele recolhe as pernas, apoia um pé e se endireita até retomar a caminhada. A altura da câmera sobe junto com o corpo.
+Em águas rasas, o calcanhar do Arthur sobe enquanto a ponta da bota ainda apoia no fundo. A bota passa rente à areia e volta a receber o peso progressivamente. Quadril e ombros acompanham o movimento da passada.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-196/Lost-Coast-1.96-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-197/Lost-Coast-1.97-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo da saída da natação para a caminhada](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-196/Arthur-saida-da-natacao-1.96.mp4)
+- [Vídeo da passada em água rasa](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-197/Arthur-passada-na-agua-1.97.mp4)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

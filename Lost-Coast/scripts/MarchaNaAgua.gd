@@ -17,6 +17,7 @@ class Step:
 	var departure := Vector3.ZERO
 	var landing := Vector3.ZERO
 	var heading := 0.0
+	var normal := Vector3.UP
 	var previous_phase := 0.0
 	var initialized := false
 	var splashed := false
@@ -59,6 +60,7 @@ func clear_steps() -> void:
 	for step in steps:
 		step.initialized = false
 		step.has_sole = false
+		step.normal = Vector3.UP
 
 
 static func speed_fraction(immersion: float) -> float:
@@ -171,22 +173,24 @@ func pose_torso(effort: float, blend: float, speed: float) -> void:
 	var chest_phase := fposmod(phase - .062, 1.)
 	var chest_side := support_load(chest_phase) - support_load(fposmod(chest_phase + .5, 1.))
 	var step_time := fposmod(phase, .5)
-	var receive := smoothstep(.0, .085, step_time) * (1. - smoothstep(.095, .24, step_time))
-	var push := smoothstep(.19, .34, step_time) * (1. - smoothstep(.34, .49, step_time))
+	# Absorb the landing and unroll through the stance without a flat hold
+	# between the two. The peak moves later than the instant of contact.
+	var receive := .5 + .5 * cos(2. * TAU * (step_time - .085))
+	var push := .5 + .5 * cos(2. * TAU * (step_time - .335))
 	var movement := smoothstep(.055, .49, speed)
 	var rhythm := movement * blend
 	var hip_turn := cos(TAU * (phase - .075))
 	var shoulder_turn := cos(TAU * (phase - .14))
 	var standing := gait.rest[gait.hips]
-	var height := .027 + .017 * effort + movement * (.024 * receive - .011 * push)
-	var lateral := lerpf(.033, .045, effort) * load_side * movement
-	var advance := .010 + .014 * effort + movement * (.011 * receive - .005 * push)
+	var height := .036 + .016 * effort + movement * (.016 * receive - .009 * push)
+	var lateral := lerpf(.030, .039, effort) * load_side * movement
+	var advance := .015 + .013 * effort + movement * (.009 * receive - .006 * push)
 	var water_pelvis := standing + Vector3(lateral, -height, advance)
 	rig.set_bone_pose_position(gait.hips, rig.get_bone_pose_position(gait.hips).lerp(water_pelvis, blend))
 
 	for bone in [gait.hips, gait.spine, gait.chest, gait.head]:
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(gait.repose.rotations[bone], blend))
-	var flex := (.045 * receive - .022 * push) * rhythm
+	var flex := (.035 * receive - .021 * push) * rhythm
 	gait.rotate_spine(gait.hips, -.013 * receive * rhythm, .057 * hip_turn * rhythm, -.020 * load_side * rhythm)
 	gait.rotate_spine(gait.spine, deg_to_rad(4. + 6.2 * effort) * blend + .59 * flex,
 			-.039 * shoulder_turn * rhythm, -.025 * chest_side * rhythm)
@@ -209,7 +213,10 @@ func pose_torso(effort: float, blend: float, speed: float) -> void:
 			3: degrees = Vector3(1.2 + 2.2 * swing, side * 1.0, -side * 1.6)
 		var axes := arm_axes[i]
 		var offset := axes * Basis.from_euler(degrees * (PI / 180.)) * axes.inverse()
-		var water_arm := gait.repose.rotations[bone] * offset.get_rotation_quaternion()
+		# Retain a little of the recorded elbow and shoulder follow-through.
+		var recorded := gait.clip_rotation(gait.walk, bone, phase)
+		var relaxed := gait.repose.rotations[bone].slerp(recorded, .24 * movement * (1. - .33 * effort))
+		var water_arm := relaxed * offset.get_rotation_quaternion()
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(water_arm, blend))
 
 
@@ -244,35 +251,48 @@ func foot_target(index: int, p: float, effort: float, speed: float, yaw: float,
 	if moving:
 		step.landing = step.landing.lerp(landing, 1.0 - exp(-delta * 15.))
 
-	var pitch := 0.
+	var pitch_off := lerpf(.28, .19, effort)
+	var pitch_on := lerpf(-.115, -.063, effort)
+	var pitch := pitch_on * (1. - smoothstep(0., .16, p)) + pitch_off * smoothstep(duty - .19, duty, p)
+	var heel_pivot := 1. - smoothstep(0., .18, p)
+	var toe_pivot := smoothstep(duty - .19, duty, p)
 	var lift := 0.
 	var point := step.anchor
 	if moving:
 		var sweep := smoothstep(0., 1., progressed)
+		var arc := sin(PI * progressed)
 		point = step.departure.lerp(step.landing, sweep)
-		# Lead with the forefoot and skim above the sampled bottom. A low
-		# clearance through most of recovery gives the boot a dragging arc.
-		var skim := smoothstep(0., .23, progressed) * (1. - smoothstep(.53, 1., progressed))
-		lift = skim * lerpf(.026, .062, effort) * smoothstep(.045, .49, speed)
-		pitch = lerpf(.16, .035, smoothstep(0., .57, progressed)) * (1. - smoothstep(.72, 1., progressed))
-	else:
-		pitch = .16 * smoothstep(duty - .13, duty, p)
+		point += facing.x * (.021 * foot.lane * arc * arc)
+		lift = arc * arc * lerpf(.041, .066, effort) * smoothstep(.045, .49, speed)
+		pitch = lerpf(pitch_off, pitch_on, smoothstep(.025, .87, progressed))
+		toe_pivot = 1. - smoothstep(0., .24, progressed)
+		heel_pivot = smoothstep(.76, 1., progressed)
 
-	# Cross-steps during sharp turns would twist the knee. Keep a planted
-	# contact until it reaches the inside edge of its own leg's lane.
+	# On a turn, keep the boots in their own lanes and ease the free boot
+	# from the old planted heading into the direction of its next contact.
 	var local := facing.inverse() * (point - root_position)
 	local.x = foot.lane * clampf(local.x * foot.lane, .072, .245)
 	local.z = clampf(local.z, -.43, .46)
 	point = root_position + facing * local
 	feet.sample_prop(foot, beach, point, delta)
 	var normal := foot.plane_normal if foot.on_prop else feet.terrain_normal(beach, point)
-	var heading := lerp_angle(yaw, step.heading, (1. - smoothstep(0., .58, absf(angle_difference(yaw, step.heading)))) * float(not moving))
+	step.normal = step.normal.slerp(normal, 1. - exp(-17. * delta))
+	var heading_lock := 1. - smoothstep(0., .58, absf(angle_difference(yaw, step.heading)))
+	if moving:
+		heading_lock *= 1. - smoothstep(.04, .78, progressed)
+	var heading := lerp_angle(yaw, step.heading, heading_lock)
 	var rest := rig.get_bone_global_rest(foot.ankle).basis.orthonormalized()
-	var sole := Basis(Quaternion(Vector3.UP, normal)) * Basis(Vector3.UP, heading + .065 * foot.lane)
+	var sole := Basis(Quaternion(Vector3.UP, step.normal)) * Basis(Vector3.UP, heading + .065 * foot.lane)
 	var rotation := sole * Basis(Vector3.RIGHT, pitch) * rest
-	var heel := rotation * foot.heel_local
 	var toe := rig.get_bone_rest(foot.toe) * foot.tip_local
-	point.y = feet.supported_height(foot, beach, point, heel, rotation * toe) + lift
+	# Roll around the part of the sole that still bears weight. In particular
+	# the toe stays planted as the heel comes up on the last part of support.
+	var flat := sole * rest
+	var pivot := foot.heel_local * heel_pivot + toe * toe_pivot
+	var correction := flat * pivot - rotation * pivot
+	point.x += correction.x
+	point.z += correction.z
+	point.y = feet.supported_height(foot, beach, point, rotation * foot.heel_local, rotation * toe) + lift
 	step.previous_phase = p
 	return Transform3D(rotation, point)
 
