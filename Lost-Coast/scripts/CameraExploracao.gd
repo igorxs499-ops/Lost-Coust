@@ -325,6 +325,7 @@ func _physics_process(delta: float) -> void:
 		depth_label.text = "Limite do mapa" if edge else ("Prof. · %.1f m" % below if below > .25 else "Fundo · %.1f m" % bottom)
 		if actor.swimmer.dive.denied > 0.0:
 			depth_label.text = "Sem espaço para mergulhar"
+	update_dive_camera(delta, below)
 	if first_person:
 		camera.position = actor.global_position + Vector3.UP * actor.eye_height()
 		camera.rotation = Vector3(tilt, heading, 0.0)
@@ -333,16 +334,6 @@ func _physics_process(delta: float) -> void:
 	var pivot := actor.global_position + Vector3.UP * actor.follow_height()
 	var orbit := yaw_basis * Vector3(0.0, -sin(tilt), cos(tilt))
 	var wanted := pivot + orbit * 3.65
-	var submerged_view := float(swimming_controls and below > .22)
-	if actor.swimmer.dive.active:
-		dive_camera_settling = true
-		submerged_view = smoothstep(.09, .74, below)
-	if dive_camera_settling:
-		dive_camera_blend = lerpf(dive_camera_blend, submerged_view, 1.0 - exp(-6.0 * delta))
-		if not actor.swimmer.dive.active and absf(dive_camera_blend - submerged_view) < .004:
-			dive_camera_settling = false
-	else:
-		dive_camera_blend = submerged_view
 	if swimming_controls:
 		wanted.y = lerpf(wanted.y, minf(wanted.y, waterline - .23), dive_camera_blend)
 	var ray_length := pivot.distance_to(wanted)
@@ -354,6 +345,20 @@ func _physics_process(delta: float) -> void:
 	follow_distance = minf(allowed, lerpf(follow_distance, allowed, 1.0 - exp(-9.0 * delta)))
 	camera.position = pivot + (wanted - pivot).normalized() * follow_distance
 	camera.look_at(pivot)
+
+
+func update_dive_camera(delta: float, below: float) -> void:
+	var diving := actor.swimmer.dive.active
+	dive_camera_settling = dive_camera_settling or diving
+	if not dive_camera_settling:
+		dive_camera_blend = float(swimming_controls and below > .22)
+		return
+	# Keep the continuous depth response through the entire ascent, including manual swimming.
+	var target := smoothstep(.09, .68, below) if swimming_controls else 0.0
+	dive_camera_blend = lerpf(dive_camera_blend, target, 1.0 - exp(-6.5 * delta))
+	if not diving and not actor.swimmer.dive.surface_recovery and target == 0.0 and dive_camera_blend < .004:
+		dive_camera_blend = 0.0
+		dive_camera_settling = false
 
 
 func _track_look(point: Vector2, relative: Vector2) -> void :

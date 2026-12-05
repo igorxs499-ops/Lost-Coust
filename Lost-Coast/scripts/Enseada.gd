@@ -616,10 +616,12 @@ func update_underwater(delta: float, view: Camera3D) -> void:
 	var depth := maxf(0.0, surface - position.y)
 	var water := surface > beach.surface(point) + .07
 	var dive_view := arthur.swimmer.dive.active or explorer.dive_camera_settling
-	var immersion := smoothstep(.015, .52 if dive_view else .38, depth) if water else 0.0
-	var adaptation := 7.2 if dive_view else 13.5
+	var immersion := smoothstep(.015, .38, depth) if water else 0.0
+	var adaptation := 13.5
+	if dive_view:
+		adaptation = 8.0 if immersion > underwater_blend else 6.5
 	underwater_blend = lerpf(underwater_blend, immersion, 1.0 - exp(-adaptation * delta))
-	if underwater_blend < .012 and immersion == 0.:
+	if underwater_blend < (.004 if dive_view else .012) and immersion == 0.:
 		view.environment = null
 		water_filter.hide()
 		underwater_blend = 0.0

@@ -5,7 +5,8 @@ const Feet := preload("res://scripts/ApoioDosPes.gd")
 const Forward := preload("res://scripts/NadoDeSuperficie.gd")
 const MIN_COLUMN := 2.65
 const HANDOFF := 1.04
-const DURATION := 1.40
+const DURATION := 1.44
+const CANCEL_DURATION := .30
 
 var gait: Gait
 var rig: Skeleton3D
@@ -17,6 +18,9 @@ var elapsed := -1.0
 var weight := 0.0
 var arm_weight := 0.0
 var cancelled := false
+var cancel_age := 0.0
+var surface_recovery := false
+var ascent_trim := 0.0
 var requested := false
 var denied := 0.0
 var initial_draft := 0.0
@@ -50,6 +54,8 @@ func reset() -> void:
 	weight = 0.0
 	arm_weight = 0.0
 	cancelled = false
+	surface_recovery = false
+	ascent_trim = 0.0
 	requested = false
 	denied = 0.0
 
@@ -66,6 +72,8 @@ func begin(draft: float, immersion: float, direction: Vector3) -> void:
 	weight = 0.0
 	arm_weight = 0.0
 	cancelled = false
+	cancel_age = 0.0
+	surface_recovery = true
 	splashed = false
 	next_bubbles = .04
 
@@ -76,17 +84,33 @@ func advance(delta: float, abort: bool) -> void:
 		return
 	cancelled = cancelled or abort
 	if cancelled:
-		weight = move_toward(weight, 0.0, delta * 3.65)
-		arm_weight = move_toward(arm_weight, 0.0, delta * 3.65)
-		if maxf(weight, arm_weight) <= .001:
+		cancel_age += delta
+		if cancel_age >= CANCEL_DURATION or maxf(weight, arm_weight) <= .001:
 			elapsed = -1.0
+	else:
+		elapsed += delta
+		if elapsed >= DURATION:
+			elapsed = -1.0
+	if not active:
+		weight = 0.0
+		arm_weight = 0.0
 		return
-	elapsed += delta
-	var handoff := 1.0 - smoothstep(.99, DURATION, elapsed)
-	weight = smoothstep(.10, .32, elapsed) * handoff
-	arm_weight = smoothstep(0., .18, elapsed) * handoff
-	if elapsed >= DURATION:
-		elapsed = -1.0
+	var handoff := (1.0 - smoothstep(.94, DURATION, elapsed)) * (1.0 - smoothstep(0., CANCEL_DURATION, cancel_age))
+	weight = smoothstep(.06, .37, elapsed) * handoff
+	arm_weight = smoothstep(0., .22, elapsed) * handoff
+
+
+func recover_at_surface(delta: float, depth: float, vertical: float) -> float:
+	if not surface_recovery:
+		return 0.0
+	# Lift the chest while ascending, then release the trim before reaching the surface pose.
+	var lift := smoothstep(.12, 1.2, vertical) * smoothstep(.09, .52, depth)
+	var target := .12 * lift if not powered else 0.0
+	ascent_trim = lerpf(ascent_trim, target, 1.0 - exp(-5.5 * delta))
+	if not active and depth <= .09 and ascent_trim < .001:
+		ascent_trim = 0.0
+		surface_recovery = false
+	return ascent_trim
 
 
 func depth_target() -> float:
@@ -106,11 +130,11 @@ func kick() -> float:
 func pose() -> void:
 	if not active:
 		return
-	var fold := smoothstep(.16, .51, elapsed)
-	var glide := smoothstep(.60, .88, elapsed)
-	var pitch := lerpf(initial_pitch, deg_to_rad(80.0 + 8.0 * glide), fold)
-	var raise := smoothstep(.22, .46, elapsed) * (1.0 - smoothstep(.49, .81, elapsed))
-	var trunk_flex := fold * (1.0 - glide)
+	var fold := smoothstep(.12, .59, elapsed)
+	var glide := smoothstep(.56, .96, elapsed)
+	var pitch := lerpf(initial_pitch, deg_to_rad(79.0), fold) + deg_to_rad(9.0) * glide
+	var raise := smoothstep(.19, .48, elapsed) * (1.0 - smoothstep(.48, .86, elapsed))
+	var trunk_flex := smoothstep(.19, .55, elapsed) * (1.0 - glide)
 	for i in joints.size():
 		var bone := joints[i]
 		from[i] = rig.get_bone_pose_rotation(bone)
@@ -121,33 +145,40 @@ func pose() -> void:
 	hips.z -= .044 * raise
 	rig.set_bone_pose_position(gait.hips, hips)
 	rotate(gait.hips, Basis(Vector3.RIGHT, pitch))
-	rotate(gait.spine, Basis(Vector3.RIGHT, .24 * trunk_flex))
-	rotate(gait.chest, Basis(Vector3.RIGHT, .18 * trunk_flex - .018 * glide))
-	rotate(gait.head, Basis(Vector3.RIGHT, .12 * trunk_flex - .21 * glide))
+	rotate(gait.spine, Basis(Vector3.RIGHT, .21 * trunk_flex))
+	rotate(gait.chest, Basis(Vector3.RIGHT, .15 * trunk_flex - .018 * glide))
+	rotate(gait.head, Basis(Vector3.RIGHT, .085 * trunk_flex - .21 * glide))
 	for i in swim.arms.size():
 		var arm := swim.arms[i]
 		var side := 1.0 if i == 0 else -1.0
 		var time := elapsed - .022 * i
-		var catch := smoothstep(.11, .245, time)
-		var pull := smoothstep(.21, .53, time)
-		var recover := smoothstep(.55, .95, time)
+		var catch := smoothstep(.10, .27, time)
+		var pull := smoothstep(.25, .56, time)
+		var pressure := smoothstep(.19, .37, time) * (1.0 - smoothstep(.48, .63, time))
+		var recover := smoothstep(.53, .98, time)
 		var front := Vector3(side * .061, -.023, .462)
-		var loaded := Vector3(side * .139, -.174, .352)
-		var sweep := Vector3(side * .243, -.222, -.246)
+		var loaded := Vector3(side * .148, -.177, .352)
+		var sweep := Vector3(side * .228, -.213, -.261)
 		var stream := (Basis(Vector3.RIGHT, pitch) * Vector3.UP) * .461 + Vector3(side * .017, -.019, .011)
 		# Recover around the outside of the rib cage before extending into the glide.
 		var arc := Vector3(side * .105, -.092, .036) * sin(PI * recover)
-		var target := front.lerp(loaded, catch).lerp(sweep, pull).lerp(stream, recover) + arc
-		place_hand(arm, side, target, pull, recover)
+		var press := Vector3(side * .016, -.038, -.016) * pressure
+		var target := front.lerp(loaded, catch).lerp(sweep, pull).lerp(stream, recover) + press + arc
+		place_hand(arm, side, target, pressure, recover)
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
-		var time := elapsed - .027 * i
-		var extend := smoothstep(.52, .72, time)
-		var gather := smoothstep(.28, .51, time) * (1.0 - extend)
-		var swing := smoothstep(.44, .66, time) * (1.0 - smoothstep(.67, .85, time))
-		rotate(foot.thigh, Basis(Vector3.RIGHT, -.21 * gather + .17 * swing - .064 * glide))
-		rotate(foot.shin, Basis(Vector3.RIGHT, .067 + .53 * gather - .048 * extend))
-		rotate(foot.ankle, Basis(Vector3.RIGHT, .32 + .29 * extend - .19 * gather))
+		var time := elapsed - .038 * i
+		var gather := smoothstep(.27, .51, time)
+		var drive := smoothstep(.46, .66, time)
+		var extend := smoothstep(.52, .76, time)
+		var point := smoothstep(.58, .82, time)
+		var relax := smoothstep(.78, 1.07, time)
+		# Start at the hip, unfold the knee, then let the ankle follow and relax.
+		rotate(foot.thigh, Basis(Vector3.RIGHT, -.19 * gather * (1.0 - drive)
+				+ .14 * drive * (1.0 - relax) - .064 * glide))
+		rotate(foot.shin, Basis(Vector3.RIGHT, .08 + .49 * gather * (1.0 - extend) - .045 * extend * (1.0 - relax)))
+		var ankle := .30 - .18 * gather * (1.0 - point) + .27 * point - .10 * relax
+		rotate(foot.ankle, Basis(Vector3.RIGHT, ankle))
 	for i in joints.size():
 		var bone := joints[i]
 		var mix := arm_weight if i >= 4 and i < 4 + 4 * swim.arms.size() else weight
@@ -155,20 +186,26 @@ func pose() -> void:
 	rig.set_bone_pose_position(gait.hips, original_hips.lerp(hips, weight))
 
 
-func place_hand(arm: Forward.Arm, side: float, target: Vector3, pull: float, reach: float) -> void:
-	rotate(arm.collar, Basis(Vector3.BACK, side * (.056 - .029 * pull + .057 * reach)))
+func place_hand(arm: Forward.Arm, side: float, target: Vector3, pressure: float, reach: float) -> void:
+	rotate(arm.collar, Basis(Vector3.UP, side * (.036 * reach - .045 * pressure))
+			* Basis(Vector3.BACK, side * (.056 - .029 * pressure + .057 * reach)))
 	var axis := target.normalized()
-	var distance := clampf(target.length(), .21, arm.length_upper + arm.length_lower - .017)
+	var limit := arm.length_upper + arm.length_lower - .017
+	var soft_start := limit - .045
+	var distance := maxf(.21, target.length())
+	if distance > soft_start:
+		distance = limit - .045 * exp(-(distance - soft_start) / .045)
 	var along := (arm.length_upper ** 2 - arm.length_lower ** 2 + distance ** 2) / (2.0 * distance)
 	var bend := sqrt(maxf(0., arm.length_upper ** 2 - along ** 2))
 	var outward := Vector3(side, .25, -.19).slide(axis).normalized()
 	var elbow := axis * along + outward * bend
 	var forearm := (axis * distance - elbow).normalized()
 	var hinge := elbow.normalized().cross(forearm).normalized()
-	var thumb := hinge.rotated(forearm, arm.neutral_pronation + side * (.27 * pull - .09 * reach))
+	var thumb := hinge.rotated(forearm, arm.neutral_pronation + side * (.29 * pressure - .09 * reach))
 	swim.orient(arm.upper, swim.palm_frame(elbow, hinge) * arm.upper_frame.inverse())
 	swim.orient(arm.lower, swim.palm_frame(forearm, thumb) * arm.lower_frame.inverse())
-	swim.orient(arm.hand, swim.palm_frame(forearm.lerp(axis, .16), thumb) * arm.palm.inverse())
+	var fingers := forearm.lerp(axis, .16).lerp(Vector3.DOWN, .12 * pressure)
+	swim.orient(arm.hand, swim.palm_frame(fingers, thumb) * arm.palm.inverse())
 
 
 func rotate(bone: int, rotation: Basis) -> void:

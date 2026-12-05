@@ -307,7 +307,8 @@ func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) ->
 	hip.y = lerpf(.68, .54, submerged) + bob
 	rig.set_bone_pose_position(gait.hips, hip)
 	var floating := surface_response()
-	var face_pitch := pitch - atan(waves.x) * .69 * floating
+	var ascent := dive.recover_at_surface(delta, draft - SURFACE_DRAFT, vertical)
+	var face_pitch := pitch - atan(waves.x) * .69 * floating - ascent
 	var roll := atan(waves.y) * .72 * floating
 	turn(gait.hips, Basis(Vector3.RIGHT, face_pitch) * Basis(Vector3.BACK, roll))
 	turn(gait.spine, Basis(Vector3.RIGHT, deg_to_rad(-8.)))
