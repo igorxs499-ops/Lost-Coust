@@ -32,6 +32,10 @@ window/stretch/aspect="expand"
 text_editor/behavior/indent/type=0
 text_editor/behavior/indent/size=4
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/gut/plugin.cfg")
+
 [multiplayer]
 
 server_url="wss://lost-coast-multiplayer.onrender.com/jogo"
