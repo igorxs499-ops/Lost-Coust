@@ -106,23 +106,56 @@ func traction_scale() -> float:
 	return 1.0 - .34 * smoothstep(.055, 1.06, depth)
 
 
-func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: Ocean) -> void:
-	var speed := velocity.slide(Vector3.UP).length()
+func advance_cycle(delta: float, travel: float, speed: float) -> bool:
 	var requested := smoothstep(MIN_WET, .16, depth) * smoothstep(.035, .24, speed)
 	var entering := weight <= .002
 	weight = lerpf(weight, requested, 1. - exp(-delta * (10. if requested > weight else 8.)))
 	if weight <= .002:
 		drop = 0.
 		clear_steps()
-		return
+		return false
 
 	var effort := smoothstep(.09, 1.08, depth)
-	var wet_weight := smoothstep(.002, .96, weight)
-	stride = lerpf(1.31, .91, effort) * lerpf(.52, 1., smoothstep(.12, .65, speed))
-	duty = lerpf(.60, .66, effort)
+	var blend := smoothstep(.002, .96, weight)
+	var river_stride := lerpf(1.31, .91, effort) * lerpf(.52, 1., smoothstep(.12, .65, speed))
+	var ground_stride := lerpf(.70, Gait.WALK_STRIDE, smoothstep(.10, 1.10, speed))
+	stride = lerpf(ground_stride, river_stride, blend)
+	duty = lerpf(Gait.WALK_SUPPORT, lerpf(.60, .66, effort), blend)
 	if entering:
 		phase = gait.step_phase
 	phase = fposmod(phase + travel / stride, 1.)
+	return true
+
+
+func share_ground_contacts(beach: Beach) -> void:
+	if depth > .20:
+		return
+	var world := rig.global_transform
+	var inverse := world.affine_inverse()
+	var yaw := world.basis.get_euler().y
+	for i in steps.size():
+		var step := steps[i]
+		var foot := feet.feet[i]
+		var p := fposmod(phase + .5 * i, 1.)
+		if not step.initialized or p >= duty or p < step.previous_phase or step.previous_phase >= duty:
+			continue
+		if (inverse * step.anchor).x * foot.lane < .063 or absf(angle_difference(step.heading, yaw)) > .46:
+			continue
+		# The land solver inherits the planted contact for this step. Let it
+		# release the boot at the normal phase instead of planting it again.
+		foot.anchor = step.anchor
+		foot.anchor.y = feet.terrain_height(beach, step.anchor)
+		foot.anchor_yaw = step.heading
+		foot.normal = step.normal
+		foot.planted = true
+		foot.recovery = 0.
+		foot.weight = maxf(foot.weight, smoothstep(0., .095, p))
+
+
+func pose(delta: float, velocity: Vector3, beach: Beach, ocean: Ocean) -> void:
+	var speed := velocity.slide(Vector3.UP).length()
+	var effort := smoothstep(.09, 1.08, depth)
+	var wet_weight := smoothstep(.002, .96, weight)
 	pose_torso(effort, wet_weight, speed)
 
 	var world := rig.global_transform
@@ -137,8 +170,10 @@ func pose(delta: float, travel: float, velocity: Vector3, beach: Beach, ocean: O
 		var ankle := world * rig.get_bone_global_pose(foot.ankle)
 		var p := fposmod(phase + .5 * i, 1.)
 		var target := foot_target(i, p, effort, speed, yaw, root_position, ankle, beach, delta)
-		targets.append(Transform3D(ankle.basis.orthonormalized().slerp(target.basis, wet_weight),
-				ankle.origin.lerp(target.origin, wet_weight)))
+		var mixed_ankle := inverse * ankle.origin.lerp(target.origin, wet_weight)
+		var lane_limit := lerpf(.047, .071, wet_weight)
+		mixed_ankle.x = foot.lane * maxf(lane_limit, mixed_ankle.x * foot.lane)
+		targets.append(Transform3D(ankle.basis.orthonormalized().slerp(target.basis, wet_weight), world * mixed_ankle))
 		var hip := world * rig.get_bone_global_pose(foot.thigh).origin
 		var gap := hip - targets[i].origin
 		var reach := foot.thigh_length + foot.shin_length - .012

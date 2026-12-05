@@ -1,12 +1,12 @@
 # Lost Coast
 
-## Versão 1.98
+## Versão 1.99
 
-Ao sair da natação, cada bota passa por baixo do quadril antes de receber o peso. Os joelhos acompanham a direção do apoio. As pisadas deslocam a superfície conforme o movimento do pé e a corrente, com gotas 3D translúcidas que caem de volta na água.
+Ao sair da água rasa para a areia, Arthur mantém o ritmo da mesma passada. A caminhada em terra herda o ponto de apoio da bota até o pé se soltar do fundo.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-198/Lost-Coast-1.98-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-199/Lost-Coast-1.99-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo da saída da água e dos respingos](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-198/Arthur-saida-e-respingos-1.98.mp4)
+- [Antes e depois da saída para a areia](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-199/Arthur-saida-para-a-areia-1.99.mp4)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

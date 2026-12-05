@@ -370,9 +370,17 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	response.measure(self,model,speed,attention,delta)
 	gait.repose.exertion = response.effort
 	var grounded := is_on_floor()
+	var wet_steps := can_wade and grounded and jump.state == JumpMotion.State.GROUND
+	var shared_cycle := false
+	if wet_steps:
+		var distance := (global_position - from).slide(Vector3.UP).length()
+		shared_cycle = wading.advance_cycle(delta, distance * step_rate, speed)
+		if shared_cycle:
+			gait.step_phase = wading.phase
 	var dry_transfer := upright and grounded and jump.state == JumpMotion.State.GROUND and (
 			immersion <= Wading.MIN_WET and wading.depth <= Wading.MIN_WET and wading.weight <= .002)
-	gait.update(delta, travel * step_rate if grounded else 0., speed if grounded else 0.,
+	var gait_travel := travel * step_rate if grounded and not shared_cycle else 0.
+	gait.update(delta, gait_travel, speed if grounded else 0.,
 			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer)
 	response.pose(gait,self,model,attention,delta)
 	if stand.active and grounded:
@@ -399,16 +407,16 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if stealth.support_weight > .001:
 			stealth.hands.rest_contacts(smoothstep(.12, 1.0, stealth.support_weight), beach)
 	elif jump.state == JumpMotion.State.GROUND or jump.uses_gait_support():
+		if shared_cycle and speed > .10:
+			wading.share_ground_contacts(beach)
 		var run_support := lerpf(gait.running, gait.run_weight, gait.transition_weight)
 		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, run_support,
 				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight, gait.run_weight)
-	var wet_steps := can_wade and grounded and jump.state == JumpMotion.State.GROUND
-	if wet_steps:
-		var distance := (global_position - from).slide(Vector3.UP).length()
-		wading.pose(delta, distance * step_rate, actual, beach, ocean)
+	if shared_cycle:
+		wading.pose(delta, actual, beach, ocean)
 	if leaving_water:
 		swimmer.finish_exit_pose(delta, grounded, foot_support, beach)
-	if wet_steps and wading.weight > .002:
+	if shared_cycle:
 		wading.emit_steps(delta, actual, beach, ocean)
 	if not is_low and jump.state != JumpMotion.State.GROUND:
 		var jump_weight := jump.pose()
