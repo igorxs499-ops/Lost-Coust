@@ -241,6 +241,7 @@ func exit_water(with_transition := false) -> void:
 		move_begun = true
 	swimmer.active = false
 	swimmer.dive.reset()
+	swimmer.underwater.reset()
 	for mesh in model_meshes:
 		mesh.layers = (mesh.layers & ~WaterReflection.SKIP_REFLECTION) | 1
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
@@ -293,6 +294,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 				desired_yaw = atan2(horizontal_motion.x, horizontal_motion.z)
 			if swimmer.forward.weight > .001 and direction.length_squared() > .008:
 				desired_yaw = lerp_angle(desired_yaw, swimmer.forward.bearing, swimmer.forward.weight)
+			if swimmer.underwater.weight > .001:
+				desired_yaw = lerp_angle(desired_yaw, swimmer.underwater.bearing, swimmer.underwater.weight)
 			model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-7.5 * delta))
 			swimmer.pose(delta, horizontal_motion.length(), get_real_velocity().y, water_transition.wave_tilt)
 			for palm in swimmer.idle.surface_strokes:
@@ -300,6 +303,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			for palm in swimmer.forward.surface_strokes:
 				ocean.treading_ripple(Vector2(palm.x, palm.z), .52 * smoothstep(.45, 2.45, horizontal_motion.length()))
 			dive_effects(delta)
+			underwater_effects(delta)
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
@@ -515,3 +519,14 @@ func dive_effects(delta: float) -> void:
 	if dive.next_bubbles <= 0.0:
 		dive.next_bubbles += .172
 		ocean.dive_bubbles(head + dive.heading * .081, get_real_velocity(), 2 if dive.elapsed < .88 else 1)
+
+
+func underwater_effects(delta: float) -> void:
+	if swimmer.dive.active or not swimmer.underwater.take_bubble(delta):
+		return
+	var head := skeleton.to_global(skeleton.get_bone_global_pose(gait.head).origin)
+	var point := Vector2(head.x, head.z)
+	if ocean.surface(point) - head.y > .19:
+		var yaw := model.rotation.y
+		var forward := Vector3(sin(yaw), 0.0, cos(yaw))
+		ocean.dive_bubbles(head + forward * .08, get_real_velocity(), 1, .64)
