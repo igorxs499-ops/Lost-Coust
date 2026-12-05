@@ -288,12 +288,12 @@ func dive_splash(point: Vector2, heading: Vector3) -> void:
 	treading_ripple(point, .20)
 
 
-func dive_bubbles(point: Vector3, motion: Vector3, count: int) -> void:
+func dive_bubbles(point: Vector3, motion: Vector3, count: int, size := 1.0) -> void:
 	if bubbles == null:
 		bubbles = DiveBubbles.new()
 		bubbles.name = "BolhasDeMergulho"
 		add_child(bubbles)
-	bubbles.emit_bubbles(point, motion, count)
+	bubbles.emit_bubbles(point, motion, count, size)
 
 
 func treading_ripple(point: Vector2, stroke_foam := 0.0) -> void:

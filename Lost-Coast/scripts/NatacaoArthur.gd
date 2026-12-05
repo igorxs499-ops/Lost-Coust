@@ -5,6 +5,7 @@ const Feet := preload("res://scripts/ApoioDosPes.gd")
 const Beach := preload("res://scripts/Beach.gd")
 const SwimIdle := preload("res://scripts/RepousoAquatico.gd")
 const SwimForward := preload("res://scripts/NadoDeSuperficie.gd")
+const SwimUnderwater := preload("res://scripts/NadoSubaquatico.gd")
 const Dive := preload("res://scripts/MergulhoArthur.gd")
 const SURFACE_DRAFT := .82
 const SPEED := 3.10
@@ -23,6 +24,7 @@ var gait: Gait
 var rig: Skeleton3D
 var idle: SwimIdle
 var forward: SwimForward
+var underwater: SwimUnderwater
 var dive: Dive
 var dive_button := false
 var idle_waterline := 0.0
@@ -59,6 +61,7 @@ func _init(controller: Gait, support: Feet) -> void:
 	rig = gait.skeleton
 	idle = SwimIdle.new(gait, support)
 	forward = SwimForward.new(gait, support)
+	underwater = SwimUnderwater.new(gait, support, forward)
 	dive = Dive.new(gait, support, forward)
 	entry_weights.resize(rig.get_bone_count())
 	for side in [".L", ".R"]:
@@ -70,6 +73,7 @@ func _init(controller: Gait, support: Feet) -> void:
 
 func begin(submersion: float, from_stance: bool, speed: float) -> void:
 	forward.reset()
+	underwater.reset()
 	dive.reset()
 	dive_button = false
 	entry_age = -1.
@@ -277,12 +281,26 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		var surge := dive.heading * lerpf(.38, 1.53, dive.kick())
 		var glide := momentum.move_toward(surge, (1.45 + 3.45 * dive.kick()) * delta)
 		horizontal = horizontal.lerp(glide, powered)
+	var vertical := lerpf(directed, buoyant, floating)
+	if dive.powered:
+		underwater.reset()
+	else:
+		var actual_depth := local_surface - actor.global_position.y - SURFACE_DRAFT
+		var depth_mix := smoothstep(.18, .65, draft - SURFACE_DRAFT)
+		# During ascent the depth command reaches the surface before the body does.
+		var submerged_body := smoothstep(.34, .78, actual_depth) * smoothstep(0.0, .24, underwater.weight)
+		var handoff := 1.0 - maxf(dive.weight, dive.arm_weight)
+		var swim_mix := maxf(depth_mix, submerged_body) * handoff * (1.0 - land_mix)
+		var motion := underwater.drive(delta, swim_mix, direction, lift, desired_vertical,
+				actor.velocity, actor.model.rotation.y)
+		horizontal = horizontal.lerp(motion.slide(Vector3.UP), underwater.weight)
+		vertical = lerpf(vertical, motion.y, underwater.weight * smoothstep(.13, .60, actual_depth))
 	var current := actor.global_position
 	var edge := map_limit - EDGE_MARGIN
 	var next := (current + horizontal * delta).clamp(Vector3(-edge, -INF, -edge), Vector3(edge, INF, edge))
 	actor.velocity.x = (next.x - current.x) / delta
 	actor.velocity.z = (next.z - current.z) / delta
-	actor.velocity.y = lerpf(directed, buoyant, floating)
+	actor.velocity.y = vertical
 	actor.move_and_slide()
 
 
@@ -331,6 +349,7 @@ func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) ->
 		turn(row[4], Basis(Vector3.RIGHT, -.15 - maxf(0.0, sin(phase * 2.0 + i * PI)) * .36))
 	forward.pose(delta, idle_waterline, waves, speed)
 	idle.pose(idle_waterline, waves, vertical)
+	underwater.pose()
 	dive.pose()
 	if entering:
 		blend_entry_pose(delta)

@@ -349,14 +349,15 @@ func _physics_process(delta: float) -> void:
 
 func update_dive_camera(delta: float, below: float) -> void:
 	var diving := actor.swimmer.dive.active
-	dive_camera_settling = dive_camera_settling or diving
+	var swimming_underwater := actor.swimmer.underwater.weight > .02
+	dive_camera_settling = dive_camera_settling or diving or swimming_underwater
 	if not dive_camera_settling:
 		dive_camera_blend = float(swimming_controls and below > .22)
 		return
 	# Keep the continuous depth response through the entire ascent, including manual swimming.
 	var target := smoothstep(.09, .68, below) if swimming_controls else 0.0
 	dive_camera_blend = lerpf(dive_camera_blend, target, 1.0 - exp(-6.5 * delta))
-	if not diving and not actor.swimmer.dive.surface_recovery and target == 0.0 and dive_camera_blend < .004:
+	if not diving and not swimming_underwater and not actor.swimmer.dive.surface_recovery and target == 0.0 and dive_camera_blend < .004:
 		dive_camera_blend = 0.0
 		dive_camera_settling = false
 
