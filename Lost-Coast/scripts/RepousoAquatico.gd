@@ -25,6 +25,8 @@ var surface_strokes := PackedVector3Array()
 var weight := 0.0
 var clock := 0.0
 var head_height := .90
+var scull_waterline := INF
+var scull_surface_response := 0.0
 
 
 func _init(controller: Gait, feet: Feet) -> void:
@@ -55,8 +57,11 @@ func _init(controller: Gait, feet: Feet) -> void:
 
 
 func advance(delta: float, blend: float) -> void:
+	if weight <= .001:
+		scull_waterline = INF
 	weight = move_toward(weight, blend, delta / (.63 if blend > weight else .29))
 	clock = fmod(clock + delta, 120.0 * TAU)
+	scull_surface_response = 1.0 - exp(-8.0 * delta)
 
 
 func pose(water_height: float, waves: Vector2, vertical_speed: float) -> void:
@@ -82,12 +87,14 @@ func pose(water_height: float, waves: Vector2, vertical_speed: float) -> void:
 	rotate(gait.head, Basis(Vector3.RIGHT, -.68 * lean - .023) * Basis(Vector3.BACK, -.71 * roll))
 
 	var waterline := rig.to_local(Vector3(rig.global_position.x, water_height, rig.global_position.z)).y
+	# Filter only the hands' target height so the sweep carries through small waves.
+	scull_waterline = waterline if is_inf(scull_waterline) else lerpf(scull_waterline, waterline, scull_surface_response)
 	for i in arms.size():
 		var arm := arms[i]
 		var side := 1.0 if i == 0 else -1.0
 		var phase := clock * 3.10 + i * 2.38 + .17 * sin(clock * .82)
 		var sweep := sin(phase)
-		scull(arm, side, phase, waterline)
+		scull(arm, side, phase, scull_waterline)
 		if weight > .62 and sweep >= .63 and arm.previous_sweep < .63:
 			var wrist := rig.get_bone_global_pose(arm.hand).origin
 			if wrist.y > waterline - .38 and wrist.y < waterline + .10:
@@ -101,12 +108,12 @@ func pose(water_height: float, waves: Vector2, vertical_speed: float) -> void:
 		var sweep := sin(phase)
 		var recover := cos(phase)
 		var hip := rig.get_bone_global_pose(foot.thigh).origin
-		# Opposite circular paths. The foot opens while pushing, then folds in on recovery.
-		var ankle := hip + Vector3(foot.lane * (.100 + .076 * sweep),
-				-.57 + .074 * recover, .035 + .108 * sweep - .047 * recover)
-		var knee := Vector3(foot.lane * (.52 + .14 * sweep), .08, 1.0)
-		var ankle_angle := Basis(Vector3.UP, foot.lane * (.22 + .20 * sweep))
-		ankle_angle *= Basis(Vector3.RIGHT, .20 - .24 * recover)
+		# Keep the opposite circles compact, with the toes turning just after the leg.
+		var ankle := hip + Vector3(foot.lane * (.073 + .054 * sweep),
+				-.58 + .066 * recover, .035 + .096 * sweep - .044 * recover)
+		var knee := Vector3(foot.lane * (.35 + .10 * sweep), .08, 1.0)
+		var ankle_angle := Basis(Vector3.UP, foot.lane * (.18 + .15 * sin(phase - .14)))
+		ankle_angle *= Basis(Vector3.RIGHT, .17 - .19 * cos(phase - .18))
 		support.solve(foot, ankle, ankle_angle * rig.get_bone_global_rest(foot.ankle).basis, 0., 0., Vector3.ZERO, 0., knee)
 
 	for i in joints.size():
@@ -118,12 +125,12 @@ func pose(water_height: float, waves: Vector2, vertical_speed: float) -> void:
 
 func scull(arm: Arm, side: float, phase: float, waterline: float) -> void:
 	var sweep := sin(phase)
-	var press := cos(phase)
-	rotate(arm.collar, Basis(Vector3.BACK, side * (.047 + .026 * sweep)))
+	var press := cos(phase - .12)
+	rotate(arm.collar, Basis(Vector3.BACK, side * (.045 + .019 * sweep)))
 	var shoulder := rig.get_bone_global_pose(arm.upper).origin
 	var water_depth := clampf(waterline - shoulder.y, -.25, .14)
-	var target := shoulder + Vector3(side * (.238 + .123 * sweep),
-			clampf(water_depth - .097, -.34, -.105) - .037 * press, .245 + .084 * press)
+	var target := shoulder + Vector3(side * (.231 + .105 * sweep),
+			clampf(water_depth - .097, -.34, -.105) - .028 * press, .245 + .073 * press)
 	var ray := target - shoulder
 	var axis := ray.normalized()
 	var reach := minf(ray.length(), arm.upper_length + arm.lower_length - .039)
@@ -137,10 +144,11 @@ func scull(arm: Arm, side: float, phase: float, waterline: float) -> void:
 
 	# Tilt the palms with the sweep. Rotate the forearm first to share the wrist load.
 	var forearm := (wrist - elbow).normalized()
-	var relaxed := Vector3(side * (.34 + .30 * sweep), -.07 - .24 * press, 1.0).normalized()
+	var palm_press := cos(phase - .26)
+	var relaxed := Vector3(side * (.32 + .25 * sweep), -.07 - .19 * palm_press, 1.0).normalized()
 	var finger_angle := forearm.angle_to(relaxed)
-	var fingers := forearm.slerp(relaxed, minf(1., .34 / maxf(finger_angle, .001)))
-	var thumb := Vector3(-side, .32 * press, .04)
+	var fingers := forearm.slerp(relaxed, minf(1., .29 / maxf(finger_angle, .001)))
+	var thumb := Vector3(-side, .25 * palm_press, .04)
 	var target_basis := palm_basis(fingers, thumb) * arm.palm.inverse()
 	var current := (rig.get_bone_global_pose(arm.hand).basis * arm.palm.y).slide(forearm)
 	var desired := (target_basis * arm.palm.y).slide(forearm)
@@ -150,7 +158,7 @@ func scull(arm: Arm, side: float, phase: float, waterline: float) -> void:
 	orient(arm.hand, target_basis)
 	for bone: int in [arm.fingers, arm.tips]:
 		var straight := rig.get_bone_rest(bone).basis.get_rotation_quaternion()
-		var open := .63 + .16 * press
+		var open := .63 + .12 * palm_press
 		rig.set_bone_pose_rotation(bone, gait.repose.rotations[bone].slerp(straight, open))
 
 

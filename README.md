@@ -1,13 +1,13 @@
 # Lost Coast
 
-## Versão 2.02
+## Versão 2.03
 
-Ao soltar o controle na superfície, Arthur mantém o tronco quase vertical e se sustenta com varreduras alternadas das mãos e círculos das pernas submersas. A flutuação acompanha as ondas, o tronco oscila com a respiração e as palmas deixam ondulações discretas.
+O repouso aquático do Arthur mantém as pernadas alternadas com os joelhos mais próximos. Os pés completam a virada depois das pernas, e as mãos mudam de direção suavemente nas varreduras junto à superfície.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-202/Lost-Coast-2.02-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-203/Lost-Coast-2.03-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo do repouso flutuante](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-202/Arthur-Repouso-Flutuante-2.02.mp4)
-- [Versão 2.01](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-201)
+- [Vídeo do repouso flutuante](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-203/Arthur-Repouso-Flutuante-2.03.mp4)
+- [Versão 2.02](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-202)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 
