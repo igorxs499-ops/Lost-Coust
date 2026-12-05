@@ -96,7 +96,7 @@ func advance(delta: float, abort: bool) -> void:
 		arm_weight = 0.0
 		return
 	var handoff := (1.0 - smoothstep(.94, DURATION, elapsed)) * (1.0 - smoothstep(0., CANCEL_DURATION, cancel_age))
-	weight = smoothstep(.06, .37, elapsed) * handoff
+	weight = smoothstep(.035, .28, elapsed) * handoff
 	arm_weight = smoothstep(0., .22, elapsed) * handoff
 
 
@@ -130,53 +130,62 @@ func kick() -> float:
 func pose() -> void:
 	if not active:
 		return
-	var fold := smoothstep(.12, .59, elapsed)
-	var glide := smoothstep(.56, .96, elapsed)
-	var pitch := lerpf(initial_pitch, deg_to_rad(79.0), fold) + deg_to_rad(9.0) * glide
-	var raise := smoothstep(.19, .48, elapsed) * (1.0 - smoothstep(.48, .86, elapsed))
-	var trunk_flex := smoothstep(.19, .55, elapsed) * (1.0 - glide)
+	var tip_pelvis := smoothstep(.16, .57, elapsed)
+	var level_out := smoothstep(.53, 1.02, elapsed)
+	var pitch := lerpf(initial_pitch, deg_to_rad(118.0), tip_pelvis)
+	pitch = lerpf(pitch, deg_to_rad(88.0), level_out)
+	# The trunk folds first; the pelvis follows and briefly carries the heels up.
+	var fold := smoothstep(.08, .35, elapsed) * (1.0 - smoothstep(.38, .75, elapsed))
+	var raise := smoothstep(.14, .44, elapsed) * (1.0 - smoothstep(.44, .83, elapsed))
+	var spine_pitch := deg_to_rad(23.0) * fold
+	var chest_pitch := deg_to_rad(15.0) * fold
+	var trunk_direction := Basis(Vector3.RIGHT, pitch + spine_pitch + chest_pitch) * Vector3.UP
 	for i in joints.size():
 		var bone := joints[i]
 		from[i] = rig.get_bone_pose_rotation(bone)
 		rig.set_bone_pose_rotation(bone, gait.repose.rotations[bone])
 	var original_hips := rig.get_bone_pose_position(gait.hips)
 	var hips := gait.rest[gait.hips]
-	hips.y = lerpf(initial_hip_height, .63, glide) + .154 * raise
-	hips.z -= .044 * raise
+	hips.y = lerpf(initial_hip_height, .63, level_out) + .28 * raise
+	hips.z -= .076 * raise
 	rig.set_bone_pose_position(gait.hips, hips)
 	rotate(gait.hips, Basis(Vector3.RIGHT, pitch))
-	rotate(gait.spine, Basis(Vector3.RIGHT, .21 * trunk_flex))
-	rotate(gait.chest, Basis(Vector3.RIGHT, .15 * trunk_flex - .018 * glide))
-	rotate(gait.head, Basis(Vector3.RIGHT, .085 * trunk_flex - .21 * glide))
+	rotate(gait.spine, Basis(Vector3.RIGHT, spine_pitch))
+	rotate(gait.chest, Basis(Vector3.RIGHT, chest_pitch - .018 * level_out))
+	var tuck_chin := smoothstep(.06, .30, elapsed) * (1.0 - smoothstep(.36, .69, elapsed))
+	rotate(gait.head, Basis(Vector3.RIGHT, .18 * tuck_chin - .21 * level_out))
 	for i in swim.arms.size():
 		var arm := swim.arms[i]
 		var side := 1.0 if i == 0 else -1.0
 		var time := elapsed - .022 * i
-		var catch := smoothstep(.10, .27, time)
-		var pull := smoothstep(.25, .56, time)
-		var pressure := smoothstep(.19, .37, time) * (1.0 - smoothstep(.48, .63, time))
-		var recover := smoothstep(.53, .98, time)
+		var reach_down := smoothstep(.12, .37, time)
+		var catch := smoothstep(.31, .45, time)
+		var pull := smoothstep(.39, .66, time)
+		var pressure := smoothstep(.32, .48, time) * (1.0 - smoothstep(.54, .69, time))
+		var recover := smoothstep(.65, 1.02, time)
 		var front := Vector3(side * .061, -.023, .462)
-		var loaded := Vector3(side * .148, -.177, .352)
-		var sweep := Vector3(side * .228, -.213, -.261)
-		var stream := (Basis(Vector3.RIGHT, pitch) * Vector3.UP) * .461 + Vector3(side * .017, -.019, .011)
+		var down := Vector3(side * .074, -.39, .28)
+		var loaded := Vector3(side * .166, -.36, .21)
+		var sweep := -trunk_direction * .31 + Vector3(side * .205, -.075, -.025)
+		var stream := trunk_direction * .461 + Vector3(side * .017, -.019, .011)
 		# Recover around the outside of the rib cage before extending into the glide.
 		var arc := Vector3(side * .105, -.092, .036) * sin(PI * recover)
 		var press := Vector3(side * .016, -.038, -.016) * pressure
-		var target := front.lerp(loaded, catch).lerp(sweep, pull).lerp(stream, recover) + press + arc
+		var entry := front.lerp(down, reach_down).lerp(loaded, catch)
+		var target := entry.lerp(sweep, pull).lerp(stream, recover) + press + arc
 		place_hand(arm, side, target, pressure, recover)
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
 		var time := elapsed - .038 * i
-		var gather := smoothstep(.27, .51, time)
-		var drive := smoothstep(.46, .66, time)
-		var extend := smoothstep(.52, .76, time)
-		var point := smoothstep(.58, .82, time)
-		var relax := smoothstep(.78, 1.07, time)
-		# Start at the hip, unfold the knee, then let the ankle follow and relax.
-		rotate(foot.thigh, Basis(Vector3.RIGHT, -.19 * gather * (1.0 - drive)
-				+ .14 * drive * (1.0 - relax) - .064 * glide))
-		rotate(foot.shin, Basis(Vector3.RIGHT, .08 + .49 * gather * (1.0 - extend) - .045 * extend * (1.0 - relax)))
+		var gather := smoothstep(.15, .37, time)
+		var lift_heel := smoothstep(.34, .57, time) * (1.0 - smoothstep(.60, .91, time))
+		var extend := smoothstep(.39, .66, time)
+		var point := smoothstep(.47, .72, time)
+		var relax := smoothstep(.73, 1.09, time)
+		# The legs trail the hinge, straighten through the descent, then soften into the swim.
+		rotate(foot.thigh, Basis(Vector3.RIGHT, -.38 * gather * (1.0 - extend)
+				+ .21 * lift_heel - .064 * level_out))
+		rotate(foot.shin, Basis(Vector3.RIGHT, .08 + .41 * gather * (1.0 - extend) - .045 * extend * (1.0 - relax)))
 		var ankle := .30 - .18 * gather * (1.0 - point) + .27 * point - .10 * relax
 		rotate(foot.ankle, Basis(Vector3.RIGHT, ankle))
 	for i in joints.size():
