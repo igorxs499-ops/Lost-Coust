@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never, depth_test_disabled;
 
+#include "res://shaders/atmosphere.gdshaderinc"
+
 uniform sampler2D scene_color : hint_screen_texture, filter_nearest, repeat_disable;
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disable;
 uniform vec4 water_color : source_color = vec4(.22,.48,.57,1.0);
@@ -34,7 +36,17 @@ void fragment() {
 	vec3 backscatter = vec3(.029,.044,.058) + suspended_sediment * vec3(.104,.121,.138);
 	vec3 transmission = exp(-extinction * distance_in_water);
 	vec3 haze = water_color.rgb * (1.0 - exp(-backscatter * distance_in_water));
-	vec3 graded = (background * transmission + haze) * available_light;
+	vec3 sun_ray = -refract(-sun_direction, vec3(0.0, 1.0, 0.0), .7502);
+	float beam_angle = max(0.0, dot(sun_ray, direction));
+	vec3 volume_point = CAMERA_POSITION_WORLD + direction * min(distance_in_water * .55, 12.0);
+	vec2 beam_origin = volume_point.xz + sun_ray.xz * ((1.72 - volume_point.y) / max(.6,sun_ray.y));
+	float moving_light = sin(beam_origin.x * 1.85 + beam_origin.y * .71 + TIME * .88);
+	moving_light *= sin(beam_origin.y * 2.15 - beam_origin.x * .84 - TIME * .72);
+	float ray_volume = (.30 + .70 * smoothstep(.18,.83,moving_light)) * pow(beam_angle, 4.0);
+	ray_volume *= sun_strength * cloud_solar_transmission * (1.0 - exp(-distance_in_water * .72));
+	ray_volume *= exp(-camera_depth * .14) * smoothstep(.04, .58, suspended_sediment) * .45;
+	vec3 graded = (background * transmission + haze) * available_light
+		+ ray_volume * vec3(.48,.84,.88) * sun_tint.rgb;
 	ALBEDO = mix(background, graded, immersion);
 	ALPHA = 1.0;
 }

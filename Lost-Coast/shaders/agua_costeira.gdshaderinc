@@ -2,6 +2,7 @@
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/coast.gdshaderinc"
 #include "res://shaders/marcha_na_agua.gdshaderinc"
+#include "res://shaders/luz_na_agua.gdshaderinc"
 uniform sampler2D seabed : filter_nearest, repeat_disable;
 uniform sampler2D offshore_bed : filter_linear, repeat_disable;
 uniform bool offshore_enabled = false;
@@ -10,6 +11,9 @@ uniform vec4 water_fog_color : source_color = vec4(.20,.45,.50,1.0);
 uniform float water_fog_density = .05;
 uniform sampler2D surf_field : filter_linear, repeat_disable;
 uniform sampler2D edge_field : filter_linear, repeat_disable;
+uniform sampler2D reflection_image : filter_linear, repeat_disable;
+uniform mat4 reflection_projection;
+uniform bool reflection_visible = false;
 varying vec3 water_pos;
 
 bool over_beach(vec2 p) {
@@ -135,6 +139,19 @@ vec2 noise_gradient(vec2 p) {
 	return du*vec2(mix(b-a,d-c,u.y),mix(c-a,d-b,u.x));
 }
 
+vec3 coast_reflection(vec3 point, vec3 reflected, vec2 slope, mat3 camera_basis, vec3 sky) {
+	if (!reflection_visible || reflected.y < -.06) { return sky; }
+	vec4 clip = reflection_projection * vec4(point.x, 1.72, point.z, 1.0);
+	if (clip.w <= .01) { return sky; }
+	vec2 uv = clip.xy / clip.w * vec2(.5, -.5) + .5;
+	vec2 warp = (camera_basis * vec3(slope.x, 0.0, slope.y)).xy;
+	uv += clamp(warp * .105, vec2(-.055), vec2(.055));
+	vec2 margin = min(uv, 1.0 - uv);
+	float visible = smoothstep(.006, .085, min(margin.x, margin.y));
+	visible *= smoothstep(-.06, .05, reflected.y);
+	return mix(sky, texture(reflection_image, uv).rgb, visible * .96);
+}
+
 // Both surface materials use the same boundary. Transmission is already
 // faded out before it, so the opaque offshore surface meets the lens seamlessly.
 bool shallow_lens(float depth, float meters) {
@@ -243,8 +260,11 @@ void fragment() {
 	float grazing=1.0-max(dot(n,view_dir),0.0);
 	vec3 reflected=reflect(-view_dir,n);
 	float color_depth=optical_water_depth(p,coastal_point,depth);
-	float fresnel=.0204+mix(.22,.69,smoothstep(.65,12.0,color_depth))*pow(grazing,5.0);
+	float fresnel=.0204+.9796*pow(clamp(grazing,0.0,1.0),5.0);
 	vec3 sky=atmosphere_color(reflected);
+	if (FRONT_FACING) {
+		sky = coast_reflection(water_pos, reflected, slope, mat3(VIEW_MATRIX), sky);
+	}
 
 	vec3 refracted=refract(-view_dir,n,.7502);
 	float path=min(color_depth,16.0)/max(.40,-refracted.y);
@@ -254,32 +274,36 @@ void fragment() {
 		float grains=foam_noise(bottom*1.55);
 		float sand_ripples=sin(dot(bottom,vec2(.56,3.2))+4.6*grains);
 		float bottom_detail=(grains-.50)*.14+sand_ripples*.038;
-		float caustics=1.0-smoothstep(.015,.10,abs(foam_noise(bottom*3.6+slope*2.+simulation_time*.26)-.52));
-		bottom_light+=(bottom_detail+caustics*.185*exp(-.46*color_depth)*smoothstep(.03,.35,depth))*low_detail*(1.0-smoothstep(3.6,5.0,color_depth));
+		vec3 bottom_point = vec3(bottom.x, floor_y, bottom.y);
+		float caustic = focused_light(caustic_projection(bottom_point, sun_direction), TIME, footprint);
+		float beam = sun_strength * cloud_solar_transmission * exp(-.38 * color_depth)
+			* smoothstep(.04,.30,depth);
+		bottom_light+=(bottom_detail+caustic*beam*.58)*low_detail*(1.0-smoothstep(3.6,5.0,color_depth));
 	}
-	float optical_depth=mix(color_depth,path,.17);
+	float optical_depth=mix(color_depth,path,.37);
 	// Clear water absorbs red more quickly than green and blue.
 	vec3 transmission=exp(-vec3(1.46,.57,.36)*optical_depth);
 	vec3 sand=mix(vec3(.61,.55,.42),vec3(.705,.665,.595),smoothstep(.05,.70,optical_depth))*bottom_light;
-	vec3 lagoon=vec3(.104,.635,.700);
-	vec3 shelf_blue=vec3(.027,.519,.694);
-	vec3 offshore_blue=vec3(.013,.114,.258);
+	vec3 lagoon=vec3(.082,.51,.57);
+	vec3 shelf_blue=vec3(.024,.36,.49);
+	vec3 offshore_blue=vec3(.011,.074,.155);
 	vec3 forward_scatter=mix(lagoon,shelf_blue,smoothstep(.68,4.8,optical_depth));
 	forward_scatter=mix(forward_scatter,offshore_blue,smoothstep(3.0,13.5,optical_depth));
+	forward_scatter=mix(forward_scatter,vec3(.090,.185,.21),.55*coastal_rain);
 	vec3 water_light=mix(vec3(.15,.24,.39),vec3(1.),daylight);
 	water_light+=twilight*vec3(.21,.10,.035);
 	water_light*=mix(vec3(.51,.58,.69),vec3(1.),cloud_solar_transmission);
 	vec3 seabed_color=(sand*mix(vec3(.68,.79,.91),sun_tint.rgb,.38+sun_strength*.34)*transmission+
 		forward_scatter*(1.-transmission))*water_light;
 #ifdef COAST_REFRACTION
-	float clear_weight = .77 * (1.0 - smoothstep(.52, 1.76, depth))
+	float clear_weight = .92 * (1.0 - smoothstep(.52, 1.92, depth))
 			* (1.0 - smoothstep(12.0, 30.0, water_meters));
 	if (clear_weight > .002) {
 		// Shift the visible bottom by a few pixels along the refracted ray.
 		// Depth checks keep dry figures and the far bank out of that sample.
-		vec2 screen_slope = (mat3(VIEW_MATRIX) * (n - vec3(0.0, 1.0, 0.0))).xy;
-		vec2 offset = screen_slope * (.036 * min(path, 1.8)) / max(1.5, water_meters);
-		offset = clamp(offset, -vec2(.008, .012), vec2(.008, .012));
+		vec2 screen_slope = (mat3(VIEW_MATRIX) * (refracted + view_dir)).xy;
+		vec2 offset = screen_slope * (.21 * min(path, 1.8)) / max(1.65, water_meters);
+		offset = clamp(offset, -vec2(.018, .026), vec2(.018, .026));
 		vec2 selected = clamp(SCREEN_UV - offset, vec2(.002), vec2(.998));
 		vec3 original = coastal_view_point(SCREEN_UV, INV_PROJECTION_MATRIX);
 		vec3 bent = coastal_view_point(selected, INV_PROJECTION_MATRIX);
@@ -291,26 +315,25 @@ void fragment() {
 		float valid = smoothstep(.006, .048, thickness) * (1.0 - smoothstep(3.7, 7.0, thickness));
 		vec3 view_through = texture(coast_screen, selected).rgb;
 		float optical_path = min(path, thickness + .065);
-		vec3 real_transmission = exp(-vec3(1.02, .47, .27) * optical_path);
-		float scatter = 1.0 - exp(-.72 * optical_path);
+		vec3 real_transmission = exp(-vec3(.71, .29, .17) * optical_path);
+		float scatter = 1.0 - exp(-.48 * optical_path);
 		vec3 refracted_bottom = view_through * real_transmission
 				+ forward_scatter * scatter * (.75 + .25 * water_light);
 		seabed_color = mix(seabed_color, refracted_bottom, clear_weight * valid);
 	}
 #endif
 	vec3 water=mix(seabed_color,sky,fresnel);
-	vec3 half_dir=normalize(view_dir+sun_direction);
-	float highlight=max(dot(n,half_dir),0.0);
-	float roughness=mix(.031,.075,smoothstep(.035,.44,footprint));
-	float sharp=pow(highlight,1.0/(roughness*roughness));
-	float halo=pow(highlight,mix(94.0,29.0,smoothstep(.025,.31,footprint)));
+	float roughness = mix(.069, .19, smoothstep(.025, .57, footprint)) + coastal_rain * .07;
+	float sharp = water_glint(n, view_dir, sun_direction, roughness, .0204);
+	float broad = water_glint(n, view_dir, sun_direction, roughness * 2.35, .0204);
 	float sunlight=max(dot(n,sun_direction),0.0);
-	water+=sun_tint.rgb*(sharp*.68+halo*.22)*smoothstep(-.01,.09,sun_direction.y)
-		*max(.32,sunlight)*max(.42,sun_strength)*cloud_solar_transmission;
+	float solar_energy = smoothstep(-.018,.09,sun_direction.y)
+		* mix(.72, 1.5, sun_strength) * cloud_solar_transmission;
+	float sun_glint = (sharp + broad * .63) * solar_energy;
+	water += sun_tint.rgb * (1.0 - exp(-2.6 * sun_glint)) * .97;
 	if (moon_strength>.003) {
-		vec3 half_moon=normalize(view_dir+moon_direction);
-		float moon_highlight=max(dot(n,half_moon),0.);
-		water+=MOON_TINT*moon_strength*(pow(moon_highlight,192.)*.37+pow(moon_highlight,37.)*.08);
+		float lunar_glint = water_glint(n, view_dir, moon_direction, roughness * 1.34, .0204);
+		water+=MOON_TINT * moon_strength * (1.0 - exp(-lunar_glint * .53));
 	}
 
 	float retreat=smoothstep(.12,1.3,-edge.y);
@@ -325,7 +348,8 @@ void fragment() {
 		vec2 spores=p*7.2+vec2(simulation_time*.18,-simulation_time*.39-velocity*.43);
 		float coarse=foam_noise(spores*.26);
 		float grain=foam_noise(spores+vec2(coarse*3.8,coarse*1.7));
-		float flecks=smoothstep(.37,.70,grain*.62+coarse*.38);
+		float pores=1.0-smoothstep(.034,.11,abs(grain-.54));
+		float flecks=mix(smoothstep(.36,.64,coarse),pores,.55);
 		float detail=mix(.51,flecks,1.0-smoothstep(.036,.145,footprint));
 		foam=clamp(edge_band*(.41+retreat*.19)*(.59+.41*detail)+trailing*(.10+.70*detail),0.0,.82);
 #ifdef SWASH_FILM
@@ -346,14 +370,19 @@ void fragment() {
 	}
 	vec3 foam_light=mix(vec3(.60,.73,.84),sun_tint.rgb,.40+sunlight*.52);
 	foam_light*=mix(.68,1.,cloud_solar_transmission);
+	float backlit = pow(max(dot(-view_dir,sun_direction),0.0), 9.0);
+	float lit_crest = smoothstep(.08,.48,length(slope)) * (1.0-smoothstep(1.7,8.0,color_depth));
+	water += vec3(.075,.42,.36) * backlit * lit_crest * solar_energy * (1.0-fresnel);
 	water=mix(water,foam_light*mix(vec3(.19,.30,.49),vec3(.95),daylight),foam);
 	vec3 haze=atmosphere_color(normalize(vec3(-view_dir.x,.0,-view_dir.z)));
 	ALBEDO=mix(water,haze,1.0-exp(-water_meters*(.0014+coastal_mist*.82)));
 #ifndef SWASH_FILM
 	if (!FRONT_FACING) {
-		float window = smoothstep(.38, .94, abs(dot(view_dir,n)));
-		vec3 underside = mix(vec3(.038,.20,.28), vec3(.22,.55,.59), window);
-		underside += vec3(.24,.33,.27) * sharp * sunlight;
+		vec3 air_ray = refract(-view_dir, -n, 1.333);
+		float window = smoothstep(.654,.72, dot(view_dir,-n));
+		vec3 underside = mix(vec3(.023,.14,.19), atmosphere_color(air_ray) * vec3(.51,.87,.91),window);
+		float beam = pow(max(0.0,dot(air_ray,sun_direction)),31.0) * window;
+		underside += sun_tint.rgb * beam * solar_energy * .36;
 		ALBEDO = mix(underside * mix(.31, 1.0, daylight), water_fog_color.rgb,
 				1.0-exp(-water_fog_density * water_meters));
 	}

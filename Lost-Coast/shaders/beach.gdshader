@@ -3,6 +3,8 @@ render_mode cull_back;
 
 #include "res://shaders/coast.gdshaderinc"
 #include "res://shaders/runoff_field.gdshaderinc"
+#include "res://shaders/atmosphere.gdshaderinc"
+#include "res://shaders/luz_na_agua.gdshaderinc"
 varying vec3 beach_pos;
 uniform sampler2D wet_field : filter_linear, repeat_disable;
 uniform sampler2D root_occlusion : filter_linear, repeat_disable;
@@ -65,6 +67,13 @@ void fragment() {
 	AO=1.0-contact*.63;
 	AO_LIGHT_AFFECT=.30;
 	ALBEDO=sand*(1.0+mottling);
+	float column = 1.72 - beach_pos.y;
+	if (column > .02 && column < 9.0 && sun_strength > .01 && footprint < .34) {
+		float net = focused_light(caustic_projection(beach_pos, sun_direction), TIME, footprint);
+		float beam = sun_strength * cloud_solar_transmission * exp(-.29 * column)
+			* smoothstep(.035, .22, column) * (1.0 - smoothstep(6.0, 9.0, column));
+		EMISSION = ALBEDO * sun_tint.rgb * net * beam * .68;
+	}
 	ROUGHNESS=mix(.68,.91,dry);
 	SPECULAR=.24;
 }

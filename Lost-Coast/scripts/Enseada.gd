@@ -6,6 +6,7 @@ var view_controls: Dictionary[String, Button] = {}
 
 const Beach:= preload("res://scripts/Beach.gd")
 const Ocean:= preload("res://scripts/Ocean.gd")
+const WaterReflection := preload("res://scripts/ReflexoCosteiro.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
 const Reefs := preload("res://scripts/Recifes.gd")
 const Planting:= preload("res://scripts/VegetacaoCosta.gd")
@@ -78,6 +79,7 @@ var sea_surface_material: ShaderMaterial
 var underwater_blend := 0.0
 var water_filter: MeshInstance3D
 var water_optics: ShaderMaterial
+var water_reflection := WaterReflection.new()
 
 func _ready() -> void :
 	online_match = CoastOnline.slot != 0
@@ -87,6 +89,8 @@ func _ready() -> void :
 	seabed.name = "FundoDoMar"
 	add_child(seabed)
 	seabed.setup(beach)
+	day_cycle.register_water(seabed.sand)
+	day_cycle.register_water(beach.sand_material)
 	var reefs := Reefs.new()
 	reefs.name = "Recifes"
 	add_child(reefs)
@@ -94,6 +98,7 @@ func _ready() -> void :
 	underwater = $Mundo.environment.duplicate() as Environment
 	underwater.fog_enabled = true
 	build_ocean()
+	add_child(water_reflection)
 	build_water_optics()
 	arthur = PLAYABLE_ARTHUR.instantiate()
 	add_child(arthur)
@@ -223,6 +228,7 @@ func build_ocean() -> void :
 	# keeps writing the offshore surface and the underside before transparencies.
 	var lens := MeshInstance3D.new()
 	lens.name = "RefracaoCosteira"
+	lens.layers = WaterReflection.SKIP_REFLECTION
 	lens.mesh = surface.mesh
 	lens.custom_aabb = surface.custom_aabb
 	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -238,6 +244,7 @@ func build_ocean() -> void :
 	lens.position = surface.position
 	day_cycle.register_water(lens_material)
 	ocean.register(lens_material)
+	water_reflection.materials.append(lens_material)
 
 
 	var xs:= PackedFloat32Array()
@@ -284,7 +291,9 @@ func water_strip(xs: PackedFloat32Array, zs: PackedFloat32Array, shader: Shader)
 	water_mat.set_shader_parameter("offshore_enabled", true)
 	water_mat.set_shader_parameter("offshore_limit", Seabed.LIMIT)
 	ocean.register(water_mat)
+	water_reflection.materials.append(water_mat)
 	var surface:= instance(mesh, water_mat, Vector3(0, Ocean.LEVEL, 0), ocean)
+	surface.layers = WaterReflection.SKIP_REFLECTION
 	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return surface
 
@@ -576,18 +585,21 @@ func update_camera(weight: float) -> void :
 
 func _process(dt: float) -> void :
 	refresh_weather_effects(dt)
-	if explorer.active or is_instance_valid(station) or (developer != null and developer.is_open()):
-		return
-	update_camera(1.0 - exp( - dt * 8.0))
+	if not explorer.active and not is_instance_valid(station) and (developer == null or not developer.is_open()):
+		update_camera(1.0 - exp( - dt * 8.0))
+	var active_camera := get_viewport().get_camera_3d()
+	water_reflection.follow(active_camera if active_camera == camera else null, dt)
 
 func build_water_optics() -> void:
 	water_optics = ShaderMaterial.new()
 	water_optics.shader = preload("res://shaders/optica_submersa.gdshader")
+	day_cycle.register_water(water_optics)
 	water_optics.render_priority = 100
 	var screen := QuadMesh.new()
 	screen.size = Vector2(2., 2.)
 	water_filter = instance(screen, water_optics, Vector3(0., 0., -1.), camera)
 	water_filter.name = "OpticaSubmersa"
+	water_filter.layers = WaterReflection.SKIP_REFLECTION
 	water_filter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water_filter.hide()
 

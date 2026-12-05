@@ -1,13 +1,13 @@
 # Lost Coast
 
-## Versão 2.00
+## Versão 2.01
 
-Arthur passa da caminhada aquática para a natação à medida que perde o apoio. Ao alcançar o fundo novamente, as botas procuram o chão e o tronco se ergue. A profundidade média e um intervalo de confirmação evitam trocas de modo causadas por cristas e vales passageiros. Na superfície, o corpo acompanha a altura e a inclinação das ondas.
+A água reflete as nuvens e a costa, concentra o brilho do sol e da lua nas ondas e refrata a imagem do fundo nas partes rasas. A luz projetada sobre a areia acompanha o movimento da água. Debaixo da superfície, a cor e a visibilidade mudam com a profundidade, os sedimentos e a iluminação do céu.
 
-- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-200/Lost-Coast-2.00-Online.apk)
+- [APK Android ARM64](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-201/Lost-Coast-2.01-Online.apk)
 - [Projeto Godot](Lost-Coast/project.godot)
-- [Vídeo das transições e da flutuação](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-200/Arthur-transicoes-aquaticas-2.00.mp4)
-- [Versão 1.99](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-199)
+- [Vídeo da água com a iluminação nova](https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/apk-online-201/Lost-Coast-Agua-2.01.mp4)
+- [Versão 2.00](https://github.com/igorxs499-ops/Lost-Coust/tree/apk-online-200)
 
 Abra `Lost-Coast/project.godot` no Godot 4.7.2 para editar o projeto. As regras de animação e publicação estão em [Lost-Coast/AGENTS.md](Lost-Coast/AGENTS.md).
 

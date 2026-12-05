@@ -1,6 +1,7 @@
 extends Node3D
 
 const Beach := preload("res://scripts/Beach.gd")
+const WaterReflection := preload("res://scripts/ReflexoCosteiro.gd")
 const LIMIT := 1300.0
 const SECTION := 32
 const FLOOR_TEXTURE_SIZE := 257
@@ -135,6 +136,7 @@ func build_section(x0: int, x1: int, z0: int, z1: int) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var piece := MeshInstance3D.new()
+	piece.layers = WaterReflection.SKIP_REFLECTION
 	piece.mesh = mesh
 	piece.material_override = sand
 	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -3,6 +3,7 @@ extends Node3D
 const Beach := preload("res://scripts/Beach.gd")
 const Ocean := preload("res://scripts/Ocean.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
+const WaterReflection := preload("res://scripts/ReflexoCosteiro.gd")
 const MATERIAL := preload("res://shaders/vida_do_fundo.gdshader")
 const CELL := 20.0
 const RADIUS := 2
@@ -145,6 +146,7 @@ func batch(parent: Node3D, label: String, mesh: Mesh, poses: Array[Transform3D])
 		instances.set_instance_transform(i, poses[i])
 		instances.set_instance_custom_data(i, Color(random.randf(), random.randf(), random.randf()))
 	var node := MultiMeshInstance3D.new()
+	node.layers = WaterReflection.SKIP_REFLECTION
 	node.name = label
 	node.multimesh = instances
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
