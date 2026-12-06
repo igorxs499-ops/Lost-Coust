@@ -29,6 +29,8 @@ var dive: Dive
 var dive_button := false
 var idle_waterline := 0.0
 var limbs: Array[PackedInt32Array] = []
+var swim_arm_joints := PackedInt32Array()
+var previous_swim_arms: Array[Quaternion] = []
 var entry_age := -1.
 var entry_speed := 0.
 var entry_lead := 0
@@ -63,6 +65,9 @@ func _init(controller: Gait, support: Feet) -> void:
 	forward = SwimForward.new(gait, support)
 	underwater = SwimUnderwater.new(gait, support, forward)
 	dive = Dive.new(gait, support, forward)
+	for arm in forward.arms:
+		swim_arm_joints.append_array(PackedInt32Array([arm.collar, arm.upper, arm.lower, arm.hand]))
+	previous_swim_arms.resize(swim_arm_joints.size())
 	entry_weights.resize(rig.get_bone_count())
 	for side in [".L", ".R"]:
 		var row := PackedInt32Array()
@@ -309,6 +314,10 @@ func surface_response() -> float:
 
 
 func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) -> void:
+	var arm_blend := maxf(dive.arm_weight, underwater.weight)
+	if arm_blend > .02:
+		for i in swim_arm_joints.size():
+			previous_swim_arms[i] = rig.get_bone_pose_rotation(swim_arm_joints[i])
 	var travel := smoothstep(.05, SPEED, speed)
 	var submerged := smoothstep(.15, .75, draft - SURFACE_DRAFT)
 	clock += delta * lerpf(3.2, 6.8, travel)
@@ -351,6 +360,15 @@ func pose(delta: float, speed: float, vertical: float, waves := Vector2.ZERO) ->
 	idle.pose(idle_waterline, waves, vertical)
 	underwater.pose()
 	dive.pose()
+	if arm_blend > .02:
+		# Limit the rare large rotations after combining the dive and swim poses.
+		var max_turn := lerpf(TAU * 5.0, TAU * 2.20, arm_blend) * delta
+		for i in swim_arm_joints.size():
+			var bone := swim_arm_joints[i]
+			var target := rig.get_bone_pose_rotation(bone)
+			var turn_angle := previous_swim_arms[i].angle_to(target)
+			if turn_angle > max_turn:
+				rig.set_bone_pose_rotation(bone, previous_swim_arms[i].slerp(target, max_turn / turn_angle))
 	if entering:
 		blend_entry_pose(delta)
 	elif return_age >= 0.:

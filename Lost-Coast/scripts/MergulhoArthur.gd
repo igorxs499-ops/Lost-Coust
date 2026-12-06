@@ -172,7 +172,9 @@ func pose() -> void:
 		var arc := Vector3(side * .105, -.092, .036) * sin(PI * recover)
 		var press := Vector3(side * .016, -.038, -.016) * pressure
 		var entry := front.lerp(down, reach_down).lerp(loaded, catch)
-		var target := entry.lerp(sweep, pull).lerp(stream, recover) + press + arc
+		# Follow an arc down and out so the hand does not cut across the elbow's bend axis.
+		var draw := entry.lerp(sweep, pull) + Vector3(side * .09, -.14, .015) * sin(PI * pull)
+		var target := draw.lerp(stream, recover) + press + arc
 		place_hand(arm, side, target, pressure, recover)
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
