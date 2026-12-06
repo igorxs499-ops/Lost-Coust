@@ -1,20 +1,20 @@
 {
   "version": "2.07",
-  "revision": 118,
+  "revision": 119,
   "date": "2026-12-06",
   "apk": "https://lost-coast.wintryferry16.chatgpt.site/apk",
-  "bytes": 54234599,
-  "sha256": "f6dae7947e45acf3f97d35429959712f80caf133105bcc2872ebd2ea89279e00",
-  "notes": "Arthur continua correndo ao entrar na água rasa, com velocidade reduzida pela resistência da água.",
+  "bytes": 80146054,
+  "sha256": "09e3c4a60d98e270cf752afb36fc721af5707f2c0afc0eeb90b732e2b622661d",
+  "notes": "O APK agora inclui ARM64 e ARMv7 para funcionar em mais celulares Android.",
   "changes": {
     "fixes": [
-      "Entrar correndo na água rasa mantém a pose e o ritmo de corrida.",
-      "A redução de velocidade na água deixa de trocar automaticamente a corrida por caminhada."
+      "O download anterior incluía apenas ARM64 e podia ser recusado em aparelhos Android de 32 bits."
     ],
-    "additions": [],
+    "additions": [
+      "Um único APK contém as arquiteturas ARM64 e ARMv7."
+    ],
     "adjustments": [
-      "Corrida na água é mais lenta que em terra e mais rápida que a caminhada aquática.",
-      "Passadas, apoio dos pés e movimento dos braços acompanham a corrida na água rasa."
+      "O jogo mantém a corrida reduzida na água rasa e as animações da revisão anterior."
     ]
   }
 }
