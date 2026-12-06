@@ -1,0 +1,5 @@
+# Chaves privadas de assinatura Android
+*.keystore
+*.jks
+*.p12
+*.pfx
