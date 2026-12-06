@@ -224,6 +224,8 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 		brace(swimmer.forward, arm, rig.to_local(transfer), rig.global_basis.inverse() * along,
 				rig.global_basis.inverse() * normal, 1.0 if i == 0 else -1.0,
 				smoothstep(0.0, .17, phase) * release, press)
+	var across := Vector3.UP.cross(heading)
+	var lateral := (rig.global_basis.inverse() * across).normalized()
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
 		var normal := boot_normals[i]
@@ -235,22 +237,39 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 		var toe := (sole * toe_local).dot(normal)
 		var planted := boot_points[i] + normal * (maxf(-heel, -toe) + .014)
 		var before := planted - heading * .72
-		before.y += .13
+		before.y += .09
+		var leading := i == lead_foot
 		var first := .48 if high else .42
-		var delay := 0.0 if i == lead_foot else .065
-		var lift := smoothstep(.17 + delay, .66 + delay, phase)
-		var onto := smoothstep(.58, .79, phase) if i == lead_foot else smoothstep(.67, .93, phase)
+		var delay := 0.0 if leading else .12
+		var lift := smoothstep(.22, .62, phase) if leading else smoothstep(.39, .76, phase)
+		var onto := smoothstep(.58, .79, phase) if leading else smoothstep(.71, .94, phase)
 		var push := smoothstep(.10 + delay, .25 + delay, phase) * (1.0 - smoothstep(.26 + delay, .46 + delay, phase))
 		var target := initial_boots[i].origin.lerp(before, lift).lerp(planted, onto)
 		target -= (heading * .156 + Vector3.UP * .065) * push
-		target.y += sin(PI * onto) * .17
-		var settle := .77 if i == lead_foot else .91
+		target.y += sin(PI * onto) * .095
+		# The trailing boot stays in its own lane while the lead leg steps over.
+		target += across * ((planted - target).dot(across) * smoothstep(.09, .42, phase))
+		var settle := .77 if leading else .92
 		var world_foot := initial_boots[i].basis.orthonormalized().slerp(sole, smoothstep(first, settle, phase))
 		var ankle := rig.get_bone_global_pose(foot.ankle).origin
 		var blend := smoothstep(.0, .25, phase)
-		feet.solve(foot, ankle.lerp(rig.to_local(target), blend),
+		var hip := rig.get_bone_global_pose(foot.thigh).origin
+		var goal := ankle.lerp(rig.to_local(target), blend)
+		var offset := goal - hip
+		var shortest := sqrt(foot.thigh_length ** 2 + foot.shin_length ** 2
+				+ 2.0 * foot.thigh_length * foot.shin_length * cos(deg_to_rad(136.0)))
+		var unfolding := smoothstep(.22, .44, phase) * (1.0 - smoothstep(.88, 1.0, onto))
+		if unfolding > .001 and offset.length() < shortest and offset.length_squared() > .00001:
+			var safe := rig.to_global(hip + offset.normalized() * shortest)
+			if (safe - palm_points[i]).dot(heading) > -.18:
+				safe.y = maxf(safe.y, planted.y)
+			goal = goal.lerp(rig.to_local(safe), unfolding)
+		# Bend in the plane of travel even when the ankle passes behind the hip.
+		# Projecting "forward" onto a nearly forward thigh sent the knees sideways.
+		var knee_hint := (goal - hip).cross(lateral).normalized()
+		feet.solve(foot, goal,
 				rig.global_basis.inverse() * world_foot, 0., 0., Vector3.ZERO, 0.,
-				Vector3(foot.lane * .15, .32 * (1.0 - straighten), 1.0))
+				knee_hint)
 
 
 func balance_over_grip(swimmer: Swim, phase: float) -> void:

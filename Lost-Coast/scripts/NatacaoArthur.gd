@@ -206,6 +206,9 @@ func finish_exit_pose(delta: float, grounded: bool, support: Feet, beach: Beach)
 			rig.set_bone_pose_rotation(foot.thigh, walking_rotations[i * 2])
 			rig.set_bone_pose_rotation(foot.shin, walking_rotations[i * 2 + 1])
 		var knee_hint := Vector3(.105 * foot.lane, .12 * (1. - load), 1.)
+		if from_ledge:
+			var hip := rig.get_bone_global_pose(foot.thigh).origin
+			knee_hint = (ankle - hip).cross(Vector3.RIGHT).normalized()
 		support.solve(foot, ankle, orientation, 0., 0., Vector3.ZERO, 0., knee_hint)
 		var joints := [foot.thigh, foot.shin, foot.ankle]
 		for j in joints.size():

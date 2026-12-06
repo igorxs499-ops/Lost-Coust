@@ -46,6 +46,9 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 	var planted := false
 	var early_plant := false
 	var max_step := 0.0
+	var knee_width := 0.0
+	var knee_flex := 0.0
+	var knee_drift := 0.0
 	var drip := false
 	for frame in 305:
 		await physics_frame
@@ -58,6 +61,16 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 			climb_ticks += 1
 			push_started = push_started or ledge.high == platform
 			var phase: float = ledge.age / ledge.duration
+			if phase >= .33 and phase <= .96:
+				var knees := PackedFloat32Array()
+				for foot in actor.foot_support.feet:
+					var hip: Vector3 = actor.skeleton.get_bone_global_pose(foot.thigh).origin
+					var knee: Vector3 = actor.skeleton.get_bone_global_pose(foot.shin).origin
+					var ankle: Vector3 = actor.skeleton.get_bone_global_pose(foot.ankle).origin
+					knees.append(knee.x)
+					knee_flex = maxf(knee_flex, rad_to_deg(PI - (hip - knee).angle_to(ankle - knee)))
+					knee_drift = maxf(knee_drift, absf(knee.x - clampf(knee.x, minf(hip.x, ankle.x), maxf(hip.x, ankle.x))))
+				knee_width = maxf(knee_width, absf(knees[0] - knees[1]))
 			if phase >= .35 and phase <= .65:
 				for i in actor.swimmer.forward.arms.size():
 					var arm: int = actor.swimmer.forward.arms[i].hand
@@ -91,13 +104,16 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 	check(started and push_started, prop.name + ": modo de subida")
 	print("Sonda ", prop.name, " início ", start, " final ", actor.global_position, " chão=", actor.is_on_floor(),
 			" mãos=", hand_error, " pé=", planted, " passo=", max_step, " gotas=", drip,
-			" duração=", climb_ticks * DT, " deslizamento=", recovery_slip)
+			" duração=", climb_ticks * DT, " deslizamento=", recovery_slip,
+			" joelhos=", knee_width, " flexão=", knee_flex, " desvio lateral=", knee_drift)
 	check(started and not actor.swimmer.active and not actor.swimmer.exiting and actor.is_on_floor(), prop.name + ": recuperação no chão")
 	var expected_time := (1.48 if platform else 1.19) / .90
 	check(absf(expected_time - clearance_time) < .001 and absf(climb_ticks * DT - clearance_time) <= DT,
 			prop.name + ": animação e deslocamento a 90%")
 	check(hand_samples > 20 and hand_error < .020 and recovery_slip < .02 and early_plant and planted and max_step < .09 and drip,
 			prop.name + ": apoios e movimento")
+	check(knee_width < .37 and knee_flex < 142.0 and knee_drift < .024,
+			prop.name + ": joelhos alinhados durante o passo")
 
 func beach_exit() -> void:
 	var x := -6.0
