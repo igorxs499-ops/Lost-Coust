@@ -24,3 +24,5 @@ A v1.60 usa a biblioteca `SaltosArthur.res` com as capturas humanas CMU 16_03, 1
 ## Publicação no GitHub
 
 A pedido do usuário, publique cada alteração do jogo no repositório [Lost-Coust](https://github.com/igorxs499-ops/Lost-Coust) depois de verificar a versão. Inclua as alterações do projeto Godot e mantenha as versões anteriores acessíveis. Preserve as animações aprovadas pelas regras acima.
+
+Ao publicar um APK novo para os jogadores, mantenha o nome de exibição **Lost Coast**. O site de instalação distribui o APK pelo armazenamento próprio em `/apk` e lê os dados de `/latest-release.json`. Publique o APK assinado e os metadados pelo endpoint autenticado do site, confira o SHA-256 do download público e registre a versão na branch `apk-online-207-refinamento`. Em `changes`, liste `fixes` (correções), `additions` (adições) e `adjustments` (ajustes). Não exponha links para o repositório no site.

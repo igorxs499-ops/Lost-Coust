@@ -81,7 +81,7 @@ func sample(delta: float, immersion: float, sprinting := false) -> void:
 
 
 func regulate_speed(dry_speed: float) -> float:
-	var run_bonus := lerpf(.37, .17, smoothstep(.15, 1.04, depth))
+	var run_bonus := lerpf(.80, .65, smoothstep(.15, 1.04, depth))
 	var wet_pace := Gait.WALK_SPEED * (1.0 + run_bonus * run_blend)
 	return lerpf(dry_speed, wet_pace, smoothstep(MIN_WET, .16, depth)) * speed_fraction(depth)
 
@@ -122,11 +122,11 @@ func advance_cycle(delta: float, travel: float, speed: float) -> bool:
 	var effort := smoothstep(.09, 1.08, depth)
 	var blend := smoothstep(.002, .96, weight)
 	var river_stride := lerpf(1.31, .91, effort) * lerpf(.52, 1., smoothstep(.12, .65, speed))
-	var wet_run := run_blend * (1.0 - .57 * effort) * smoothstep(.67, 1.55, speed)
-	river_stride *= 1.0 + .095 * wet_run
+	var wet_run := run_blend * (1.0 - .25 * effort) * smoothstep(.20, .85, speed)
+	river_stride *= 1.0 - .08 * wet_run
 	var ground_stride := lerpf(.70, Gait.WALK_STRIDE, smoothstep(.10, 1.10, speed))
 	stride = lerpf(ground_stride, river_stride, blend)
-	duty = lerpf(Gait.WALK_SUPPORT, lerpf(.60, .66, effort) - .046 * wet_run, blend)
+	duty = lerpf(Gait.WALK_SUPPORT, lerpf(.60, .66, effort) - .09 * wet_run, blend)
 	if entering:
 		phase = gait.step_phase
 	phase = fposmod(phase + travel / stride, 1.)
@@ -224,7 +224,7 @@ func pose_torso(effort: float, blend: float, speed: float) -> void:
 	var push := .5 + .5 * cos(2. * TAU * (step_time - .335))
 	var movement := smoothstep(.055, .49, speed)
 	var rhythm := movement * blend
-	var run_effort := run_blend * smoothstep(.70, 1.60, speed)
+	var run_effort := run_blend * smoothstep(.20, .85, speed)
 	var hip_turn := cos(TAU * (phase - .075))
 	var shoulder_turn := cos(TAU * (phase - .14))
 	var standing := gait.rest[gait.hips]
@@ -260,8 +260,10 @@ func pose_torso(effort: float, blend: float, speed: float) -> void:
 		var axes := arm_axes[i]
 		var offset := axes * Basis.from_euler(degrees * (PI / 180.)) * axes.inverse()
 		# Retain a little of the recorded elbow and shoulder follow-through.
-		var recorded := gait.clip_rotation(gait.walk, bone, phase)
-		var relaxed := gait.repose.rotations[bone].slerp(recorded, .24 * movement * (1. - .33 * effort))
+		var recorded := gait.clip_rotation(gait.walk, bone, phase).slerp(
+				gait.clip_rotation(gait.run, bone, phase), .70 * run_effort)
+		var relaxed := gait.repose.rotations[bone].slerp(recorded,
+				lerpf(.24, .52, run_effort) * movement * (1. - .33 * effort))
 		var water_arm := relaxed * offset.get_rotation_quaternion()
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(water_arm, blend))
 
@@ -309,7 +311,7 @@ func foot_target(index: int, p: float, effort: float, speed: float, yaw: float,
 		var arc := sin(PI * progressed)
 		point = step.departure.lerp(step.landing, sweep)
 		point += facing.x * (.021 * foot.lane * arc * arc)
-		lift = arc * arc * lerpf(.041, .066, effort) * smoothstep(.045, .49, speed)
+		lift = arc * arc * (lerpf(.041, .066, effort) + .02 * run_blend) * smoothstep(.045, .49, speed)
 		pitch = lerpf(pitch_off, pitch_on, smoothstep(.025, .87, progressed))
 		toe_pivot = 1. - smoothstep(0., .24, progressed)
 		heel_pivot = smoothstep(.76, 1., progressed)

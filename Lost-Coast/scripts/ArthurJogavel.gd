@@ -458,8 +458,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var dry_transfer := upright and grounded and jump.state == JumpMotion.State.GROUND and (
 			immersion <= Wading.MIN_WET and wading.depth <= Wading.MIN_WET and wading.weight <= .002)
 	var gait_travel := travel * step_rate if grounded and not shared_cycle else 0.
+	var wet_run_pose := wading.run_blend * smoothstep(Wading.MIN_WET, .14, wading.depth) if wet_steps else 0.0
 	gait.update(delta, gait_travel, speed if grounded else 0.,
-			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer)
+			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer, wet_run_pose)
 	response.pose(gait,self,model,attention,delta)
 	if stand.active and grounded:
 		foot_support.update(delta, beach, gait.step_phase, 0., 0., false, true, true,
