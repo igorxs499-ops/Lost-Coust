@@ -7,10 +7,10 @@ const SurfaceStroke := preload("res://scripts/NadoDeSuperficie.gd")
 # Wrist relative to the shoulder: outward, below the torso, and forward.
 # Reach, catch, pull, finish, tuck the elbows, then extend under the chest.
 const WRIST_PATH := [
-	Vector3(.069, .095, .418),
-	Vector3(.217, .155, .354),
-	Vector3(.311, .208, .141),
-	Vector3(.240, .177, -.154),
+	Vector3(.069, .095, .441),
+	Vector3(.224, .155, .366),
+	Vector3(.325, .208, .141),
+	Vector3(.245, .177, -.168),
 	Vector3(.138, .279, -.073),
 	Vector3(.084, .210, .207),
 ]
@@ -125,22 +125,26 @@ func pose() -> void:
 	rotate(gait.chest, Basis(forward, -.38 * bank - .020 * flutter - .046 * float_cycle)
 			* Basis(Vector3.RIGHT, -.083 * press + .038 * sway))
 	rotate(gait.head, Basis(Vector3.RIGHT, -.17 - .08 * press - .041 * sway))
+	strokes.lift_gaze(0.0, deg_to_rad(85.0))
 	for i in strokes.arms.size():
 		var side := 1.0 if i == 0 else -1.0
 		var cycle := fposmod(phase - .028 * i, 1.0)
 		stroke_arm(strokes.arms[i], side, cycle, hover_clock + .90 * i, forward, dorsal)
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
-		var beat := TAU * phase * 2.0 + i * PI
-		var amplitude := lerpf(.045, .177, effort) * (1.0 - .17 * glide)
+		# The stronger kick follows the arm pull; the foot relaxes through the glide.
+		var beat := TAU * (phase * 2.0 - .07) + i * PI
+		var kick_load := .90 + .10 * arm_pressure(fposmod(phase - .035, 1.0))
+		var amplitude := lerpf(.045, .177, effort) * kick_load * (1.0 - .17 * glide)
 		var knee := smoothstep(-.64, .94, -sin(beat - .64))
+		var ankle_extension := smoothstep(-.8, .87, -sin(beat - 1.10))
 		var balance_kick := hover_clock * 2.0 + i * PI
 		# The thigh leads; knee bend and the ankle follow the kick with a delay.
 		var thigh := lerpf(-.09 + .18 * sin(balance_kick), -.055 + amplitude * sin(beat), stroke_blend)
 		var shin := lerpf(.25 + .14 * sin(balance_kick - .70), .067 + (.11 + .19 * effort) * knee, stroke_blend)
-		var ankle := lerpf(.32 + .11 * sin(balance_kick - 1.13),
-				.35 + .245 * effort * sin(beat - 1.12) + .04 * glide * effort, stroke_blend)
-		var toe := lerpf(.024 * sin(balance_kick - 1.35), .065 * effort * sin(beat - 1.30), stroke_blend)
+		var ankle := lerpf(.32 + .085 * sin(balance_kick - 1.13),
+				.20 + (.21 + .17 * effort) * kick_load * ankle_extension, stroke_blend)
+		var toe := lerpf(.024 * sin(balance_kick - 1.35), -.042 * effort * sin(beat - 1.33), stroke_blend)
 		rotate(foot.thigh, Basis(Vector3.RIGHT, thigh))
 		rotate(foot.shin, Basis(Vector3.RIGHT, shin))
 		rotate(foot.ankle, Basis(Vector3.RIGHT, ankle))
