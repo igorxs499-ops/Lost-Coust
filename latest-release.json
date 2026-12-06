@@ -4,5 +4,21 @@
   "date": "2026-12-06",
   "apk": "https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/6fd1c343f557f5d0c37531c9a981bbb102eaf244/Lost-Coast-2.07-ARM64.apk",
   "bytes": 54234599,
-  "notes": "Arthur se move de leve quando está parado debaixo d’água e retoma a braçada de forma gradual. O jogo abre direto no menu."
+  "notes": "Esta versão reúne as correções do mergulho e do nado subaquático, além da abertura direta no menu.",
+  "changes": {
+    "fixes": [
+      "Arthur mexe as mãos, o tronco e as pernas suavemente enquanto está parado debaixo d’água.",
+      "A puxada dos braços e a transição entre mergulhar, nadar, parar e retomar ficaram mais suaves.",
+      "As pernas ficam mais perto da superfície na entrada do mergulho."
+    ],
+    "additions": [
+      "Nado subaquático com subida, descida e mudanças de direção progressivas.",
+      "Braçadas com impulso, palmas orientadas para empurrar a água, pernadas que começam no quadril e um breve deslize entre braçadas.",
+      "Pequenas bolhas saem na expiração durante o nado."
+    ],
+    "adjustments": [
+      "O jogo abre direto no menu. Jogar leva à Enseada, e Jogar online abre as opções de sala.",
+      "O aplicativo aparece no Android como Lost Coast."
+    ]
+  }
 }
