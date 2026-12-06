@@ -1,20 +1,18 @@
 {
   "version": "2.07",
-  "revision": 119,
+  "revision": 120,
   "date": "2026-12-06",
   "apk": "https://lost-coast.wintryferry16.chatgpt.site/apk",
-  "bytes": 80146054,
-  "sha256": "09e3c4a60d98e270cf752afb36fc721af5707f2c0afc0eeb90b732e2b622661d",
-  "notes": "O APK agora inclui ARM64 e ARMv7 para funcionar em mais celulares Android.",
+  "bytes": 54234599,
+  "sha256": "61e2148587dbccbc356181e899a041cbecf095550d9ae34c3b6101f4661ffc27",
+  "notes": "O APK voltou ao tamanho de cerca de 54 MB e mantém a atualização de corrida na água rasa.",
   "changes": {
     "fixes": [
-      "O download anterior incluía apenas ARM64 e podia ser recusado em aparelhos Android de 32 bits."
+      "Restaurado o download ARM64 de cerca de 54 MB."
     ],
-    "additions": [
-      "Um único APK contém as arquiteturas ARM64 e ARMv7."
-    ],
+    "additions": [],
     "adjustments": [
-      "O jogo mantém a corrida reduzida na água rasa e as animações da revisão anterior."
+      "A corrida na água rasa continua com movimento de corrida e velocidade reduzida."
     ]
   }
 }
