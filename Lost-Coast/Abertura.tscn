@@ -1,7 +1,6 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/Abertura.gd" id="1"]
-[ext_resource type="VideoStream" path="res://assets/abertura/intro.ogv" id="2"]
 [ext_resource type="Texture2D" path="res://assets/abertura/quadro_final.res" id="3"]
 [ext_resource type="FontFile" path="res://assets/abertura/BarlowCondensed-ExtraBold.res" id="4"]
 [ext_resource type="PackedScene" path="res://Carregamento.tscn" id="5"]
@@ -36,21 +35,13 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0.02, 0.051, 0.074, 1)
 
-[node name="Filme" type="VideoStreamPlayer" parent="." unique_id=1362015809]
-layout_mode = 0
-mouse_filter = 2
-stream = ExtResource("2")
-expand = true
-
 [node name="QuadroFinal" type="TextureRect" parent="." unique_id=1842021228]
-visible = false
 layout_mode = 0
 mouse_filter = 2
 texture = ExtResource("3")
 expand_mode = 1
 
 [node name="Chamada" type="Control" parent="." unique_id=1039815910]
-visible = false
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -84,10 +75,9 @@ offset_top = -108.0
 offset_right = 147.0
 offset_bottom = -49.0
 mouse_default_cursor_shape = 2
-accessibility_name = "Toque para continuar"
+accessibility_name = "Jogar"
 theme_override_fonts/font = ExtResource("4")
-disabled = true
-text = "Toque para continuar"
+text = "Jogar"
 
 [node name="Online" type="Button" parent="Chamada"]
 layout_mode = 1
