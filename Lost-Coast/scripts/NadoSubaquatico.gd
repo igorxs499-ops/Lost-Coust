@@ -95,7 +95,8 @@ func drive(delta: float, blend: float, planar: Vector3, lift: float, depth_veloc
 	var horizontal_speed := velocity.slide(Vector3.UP).length()
 	var path_pitch := atan2(demand.y * .73 + velocity.y * .22, .88 + horizontal_speed * .30)
 	trim = lerpf(trim, clampf(PI * .5 - path_pitch, .75, 2.28), 1.0 - exp(-5.1 * delta))
-	return result
+	# Keep the approved underwater speed ceiling while the stroke timing changes.
+	return result.limit_length(3.0)
 
 
 func pose() -> void:
