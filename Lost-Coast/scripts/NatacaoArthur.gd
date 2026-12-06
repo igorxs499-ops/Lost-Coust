@@ -154,6 +154,12 @@ func finish_exit_pose(delta: float, grounded: bool, support: Feet, beach: Beach)
 		walking_rotations.append(rig.get_bone_pose_rotation(foot.thigh))
 		walking_rotations.append(rig.get_bone_pose_rotation(foot.shin))
 	blend_from_pose(land_mix)
+	# The chest follows the first planted boot; the shoulders unwind as the weight settles.
+	var transfer := smoothstep(.12, .38, exit_age) * (1.0 - smoothstep(.45, .83, exit_age))
+	var lead := support.feet[first_boot].lane
+	turn(gait.spine, Basis(Vector3.RIGHT, .15 * transfer))
+	turn(gait.chest, Basis(Vector3.BACK, -.055 * lead * transfer))
+	turn(gait.head, Basis(Vector3.RIGHT, -.10 * transfer))
 
 	var guide_weight := smoothstep(.02, .23, exit_age) * (1. - smoothstep(.78, EXIT_DURATION, exit_age))
 	for i in support.feet.size():

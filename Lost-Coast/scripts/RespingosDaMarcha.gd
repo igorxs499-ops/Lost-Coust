@@ -12,6 +12,7 @@ class Drop:
 	var size := 0.0
 	var age := 3.0
 	var surface_y := 0.0
+	var solid_floor := -INF
 	var opacity := 1.0
 	var drift := Vector3.ZERO
 
@@ -74,6 +75,23 @@ func impact(point: Vector3, motion: Vector3, column: float, down: float, current
 		drop.opacity = random.randf_range(.65, .96)
 		drop.age = 0.
 		drop.surface_y = point.y
+		drop.solid_floor = -INF
+
+
+func drip(point: Vector3, motion: Vector3, floor_y: float, count: int) -> void:
+	airtime = AIRTIME + .02
+	for i in count:
+		var drop := drops[cursor]
+		cursor = (cursor + 1) % CAPACITY
+		drop.position = point + Vector3(random.randf_range(-.065, .065), random.randf_range(-.09, .045),
+				random.randf_range(-.045, .045))
+		drop.drift = Vector3.ZERO
+		drop.velocity = motion.slide(Vector3.UP) * .22 + Vector3(0., -.19 - .14 * i, 0.)
+		drop.size = random.randf_range(.010, .016)
+		drop.opacity = .62
+		drop.age = 0.
+		drop.surface_y = point.y
+		drop.solid_floor = floor_y
 
 
 func advance(delta: float, surface: Callable) -> void:
@@ -91,7 +109,7 @@ func advance(delta: float, surface: Callable) -> void:
 		drop.position += drop.velocity * delta
 		var landing_fade := 1.
 		if drop.velocity.y < 0. and drop.position.y < drop.surface_y + .11:
-			var level: float = surface.call(Vector2(drop.position.x, drop.position.z))
+			var level := maxf(float(surface.call(Vector2(drop.position.x, drop.position.z))), drop.solid_floor)
 			var clearance := drop.position.y - level
 			if clearance <= 0.:
 				drop.age = AIRTIME

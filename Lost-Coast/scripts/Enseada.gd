@@ -9,6 +9,7 @@ const Ocean:= preload("res://scripts/Ocean.gd")
 const WaterReflection := preload("res://scripts/ReflexoCosteiro.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
 const Reefs := preload("res://scripts/Recifes.gd")
+const SwimExits := preload("res://scripts/ApoiosDaEnseada.gd")
 const Planting:= preload("res://scripts/VegetacaoCosta.gd")
 const FreeCamera:= preload("res://scripts/CameraExploracao.gd")
 const PLAYABLE_ARTHUR := preload("res://scenes/ArthurJogavel.tscn")
@@ -317,6 +318,10 @@ func grid_axis(first: float, last: float, step: float) -> PackedFloat32Array:
 	return axis
 
 func build_coast() -> void :
+	var exits := SwimExits.new()
+	exits.name = "ApoiosDaEnseada"
+	$Paisagem.add_child(exits)
+	exits.setup(beach)
 	vegetation = Planting.new()
 	vegetation.name = "VegetacaoCosteira"
 	$Paisagem.add_child(vegetation)
