@@ -10,6 +10,7 @@ const MAX_LIP := .63
 const MAX_REACH := .66
 const TOP_CLEARANCE := .026
 const CLIMB_RATE := .90
+const BOOT_HALF_STANCE := .126
 
 enum Step { BLOCKED, CLIMBING, LANDED }
 
@@ -19,6 +20,7 @@ var age := 0.0
 var lockout := 0.0
 var duration := 1.0
 var heading := Vector3.BACK
+var lip_edge := Vector3.ZERO
 var start := Vector3.ZERO
 var approach := Vector3.ZERO
 var finish := Vector3.ZERO
@@ -78,6 +80,7 @@ func begin(actor: CharacterBody3D, input: Vector3, level: float, swimmer: Swim, 
 	if absf(face.y) > .69 or face.dot(heading) > -.58:
 		return false
 	var edge: Vector3 = wall.position
+	lip_edge = edge
 	# Advance square to the lip so both hands can share the load.
 	heading = -face.slide(Vector3.UP).normalized()
 	var side := Vector3.UP.cross(heading)
@@ -107,7 +110,7 @@ func begin(actor: CharacterBody3D, input: Vector3, level: float, swimmer: Swim, 
 	boot_points.clear()
 	boot_normals.clear()
 	for foot in feet.feet:
-		var point := finish + side * foot.lane * .117 + heading * (-.055 if foot.lane < 0. else .047)
+		var point := finish + side * foot.lane * BOOT_HALF_STANCE + heading * (-.055 if foot.lane < 0. else .047)
 		var plant := top_hit(space, point, level, .78)
 		if plant.is_empty() or absf((plant.position as Vector3).y - top) > .18:
 			return false
@@ -199,14 +202,15 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 	for bone in rig.get_bone_count():
 		rig.set_bone_pose_rotation(bone, gait.repose.rotations[bone])
 	var hips := gait.rest[gait.hips]
-	hips.y = lerpf(.58 if high else .64, .83, straighten) - .38 * over_hands
+	var rise := smoothstep(.62, .78, phase) * (1.0 - straighten)
+	hips.y = lerpf(.58 if high else .64, .83, straighten) - .38 * over_hands + .24 * rise
 	hips.z += .064 * press
 	hips.x += feet.feet[lead_foot].lane * .055 * smoothstep(.59, .81, phase) * (1.0 - straighten)
 	rig.set_bone_pose_position(gait.hips, hips)
 	for bone in [gait.spine, gait.chest]:
 		rig.set_bone_pose_position(bone, gait.rest[bone])
 	var tilt := lerpf(.67 if high else .51, .13, straighten)
-	tilt += .54 * over_hands * smoothstep(.39, .60, phase)
+	tilt += .54 * over_hands * smoothstep(.39, .60, phase) * (1.0 - rise)
 	swimmer.turn(gait.hips, Basis(Vector3.RIGHT, .62 * tilt))
 	swimmer.turn(gait.spine, Basis(Vector3.RIGHT, .34 * tilt))
 	swimmer.turn(gait.chest, Basis(Vector3.RIGHT, .12 * press))
@@ -225,7 +229,9 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 				rig.global_basis.inverse() * normal, 1.0 if i == 0 else -1.0,
 				smoothstep(0.0, .17, phase) * release, press)
 	var across := Vector3.UP.cross(heading)
-	var lateral := (rig.global_basis.inverse() * across).normalized()
+	var world_to_rig := rig.global_basis.inverse()
+	var lateral := (world_to_rig * across).normalized()
+	var forward := (world_to_rig * heading).normalized()
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
 		var normal := boot_normals[i]
@@ -236,40 +242,41 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 		var toe_local := rig.get_bone_rest(foot.toe) * foot.tip_local
 		var toe := (sole * toe_local).dot(normal)
 		var planted := boot_points[i] + normal * (maxf(-heel, -toe) + .014)
-		var before := planted - heading * .72
-		before.y += .09
 		var leading := i == lead_foot
-		var first := .48 if high else .42
-		var delay := 0.0 if leading else .12
-		var lift := smoothstep(.22, .62, phase) if leading else smoothstep(.39, .76, phase)
-		var onto := smoothstep(.58, .79, phase) if leading else smoothstep(.71, .94, phase)
+		var delay := 0.0 if leading else .135
+		var lift := smoothstep(.32 + delay, .60 + delay, phase)
+		var onto := smoothstep(.65 + delay, .82 + delay, phase)
+		var settle := smoothstep(.65 + delay, .81 + delay, phase)
 		var push := smoothstep(.10 + delay, .25 + delay, phase) * (1.0 - smoothstep(.26 + delay, .46 + delay, phase))
-		var target := initial_boots[i].origin.lerp(before, lift).lerp(planted, onto)
+		var world_foot := initial_boots[i].basis.orthonormalized().slerp(sole,
+				smoothstep(.31 + delay, .61 + delay, phase))
+		# Lift outside the lip, sweep over it, then lower the sole onto its support.
+		var swing := planted + heading * ((lip_edge - planted).dot(heading) - (.56 if leading else .63))
+		swing.y = maxf(top, boot_points[i].y) + maxf(-(world_foot * foot.heel_local).y,
+				-(world_foot * toe_local).y) + .048
+		var target := initial_boots[i].origin.lerp(swing, lift)
 		target -= (heading * .156 + Vector3.UP * .065) * push
-		target.y += sin(PI * onto) * .095
-		# The trailing boot stays in its own lane while the lead leg steps over.
+		target += heading * (planted - swing).dot(heading) * onto
+		target.y = lerpf(target.y, planted.y, settle)
 		target += across * ((planted - target).dot(across) * smoothstep(.09, .42, phase))
-		var settle := .77 if leading else .92
-		var world_foot := initial_boots[i].basis.orthonormalized().slerp(sole, smoothstep(first, settle, phase))
 		var ankle := rig.get_bone_global_pose(foot.ankle).origin
 		var blend := smoothstep(.0, .25, phase)
 		var hip := rig.get_bone_global_pose(foot.thigh).origin
 		var goal := ankle.lerp(rig.to_local(target), blend)
 		var offset := goal - hip
 		var shortest := sqrt(foot.thigh_length ** 2 + foot.shin_length ** 2
-				+ 2.0 * foot.thigh_length * foot.shin_length * cos(deg_to_rad(136.0)))
-		var unfolding := smoothstep(.22, .44, phase) * (1.0 - smoothstep(.88, 1.0, onto))
-		if unfolding > .001 and offset.length() < shortest and offset.length_squared() > .00001:
-			var safe := rig.to_global(hip + offset.normalized() * shortest)
-			if (safe - palm_points[i]).dot(heading) > -.18:
-				safe.y = maxf(safe.y, planted.y)
-			goal = goal.lerp(rig.to_local(safe), unfolding)
+				+ 2.0 * foot.thigh_length * foot.shin_length * cos(deg_to_rad(126.0)))
+		var clearance := offset.slide(forward).length_squared()
+		var setback := sqrt(maxf(0.0, shortest * shortest - clearance))
+		var unfolding := smoothstep(.22, .44, phase) * (1.0 - smoothstep(.16, .66, onto))
+		# Keep the ankle behind the hip while the leg gathers. Extending the
+		# target radially here sends the ankle down or forward as it passes the hip.
+		if clearance < shortest * shortest and unfolding > 0.0:
+			goal -= forward * maxf(0.0, setback + offset.dot(forward)) * unfolding
 		# Bend in the plane of travel even when the ankle passes behind the hip.
 		# Projecting "forward" onto a nearly forward thigh sent the knees sideways.
 		var knee_hint := (goal - hip).cross(lateral).normalized()
-		feet.solve(foot, goal,
-				rig.global_basis.inverse() * world_foot, 0., 0., Vector3.ZERO, 0.,
-				knee_hint)
+		feet.solve(foot, goal, world_to_rig * world_foot, 0., 0., Vector3.ZERO, 0., knee_hint)
 
 
 func balance_over_grip(swimmer: Swim, phase: float) -> void:

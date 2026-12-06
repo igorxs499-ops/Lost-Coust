@@ -25,7 +25,7 @@ func run() -> void:
 	var rock: Node3D = supports.get_node("PedraDaMargem")
 	var deck: Node3D = supports.get_node("PlataformaDeMadeira")
 	await climb(rock, .94, false)
-	await climb(deck, .85, true)
+	await climb(deck, .85, true, "--alternate-lead" in OS.get_cmdline_user_args())
 	await beach_exit()
 	await interrupted(deck)
 	await rejected(Vector3(-66., Ocean.LEVEL, -77.), "alto", Vector3(1.8, 2.0, 1.5), 1.0, false)
@@ -33,7 +33,7 @@ func run() -> void:
 	await rejected(Vector3(-74., Ocean.LEVEL, -77.), "teto", Vector3(1.8, 1.4, 1.7), .40, true)
 	quit(int(failures > 0))
 
-func climb(prop: Node3D, lip: float, platform: bool) -> void:
+func climb(prop: Node3D, lip: float, platform: bool, switch_lead := false) -> void:
 	var start := prop.global_position - Vector3.BACK * (lip + .45)
 	await place(start)
 	var started := false
@@ -49,6 +49,9 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 	var knee_width := 0.0
 	var knee_flex := 0.0
 	var knee_drift := 0.0
+	var ankle_gap := INF
+	var knee_gap := INF
+	var deck_penetration := 0.0
 	var drip := false
 	for frame in 305:
 		await physics_frame
@@ -57,10 +60,31 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 		max_step = maxf(max_step, prev.distance_to(actor.global_position))
 		var ledge = actor.water_ledge
 		if ledge.active:
+			if not started and switch_lead:
+				ledge.lead_foot = 1 - ledge.lead_foot
 			started = true
 			climb_ticks += 1
 			push_started = push_started or ledge.high == platform
 			var phase: float = ledge.age / ledge.duration
+			if phase >= .25:
+				var across: Vector3 = Vector3.UP.cross(ledge.heading)
+				var edge: Vector3 = ledge.lip_edge
+				var knees := PackedVector3Array()
+				var ankles := PackedVector3Array()
+				for foot in actor.foot_support.feet:
+					var knee: Vector3 = actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(foot.shin).origin)
+					var boot: Transform3D = actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(foot.ankle)
+					knees.append(knee)
+					ankles.append(boot.origin)
+					if platform:
+						var toe: Vector3 = boot * (actor.skeleton.get_bone_rest(foot.toe) * foot.tip_local)
+						var heel: Vector3 = boot * foot.heel_local
+						for point: Vector3 in [toe, heel, boot.origin, knee, knee.lerp(boot.origin, .5)]:
+							if (point - edge).dot(ledge.heading) > .025:
+								deck_penetration = maxf(deck_penetration, ledge.top - point.y)
+				var lane: float = actor.foot_support.feet[0].lane
+				ankle_gap = minf(ankle_gap, (ankles[0] - ankles[1]).dot(across) * lane)
+				knee_gap = minf(knee_gap, (knees[0] - knees[1]).dot(across) * lane)
 			if phase >= .33 and phase <= .96:
 				var knees := PackedFloat32Array()
 				for foot in actor.foot_support.feet:
@@ -105,7 +129,8 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 	print("Sonda ", prop.name, " início ", start, " final ", actor.global_position, " chão=", actor.is_on_floor(),
 			" mãos=", hand_error, " pé=", planted, " passo=", max_step, " gotas=", drip,
 			" duração=", climb_ticks * DT, " deslizamento=", recovery_slip,
-			" joelhos=", knee_width, " flexão=", knee_flex, " desvio lateral=", knee_drift)
+			" joelhos=", knee_width, " flexão=", knee_flex, " desvio lateral=", knee_drift,
+			" distância tornozelos=", ankle_gap, " distância joelhos=", knee_gap, " penetração=", deck_penetration)
 	check(started and not actor.swimmer.active and not actor.swimmer.exiting and actor.is_on_floor(), prop.name + ": recuperação no chão")
 	var expected_time := (1.48 if platform else 1.19) / .90
 	check(absf(expected_time - clearance_time) < .001 and absf(climb_ticks * DT - clearance_time) <= DT,
@@ -114,6 +139,9 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 			prop.name + ": apoios e movimento")
 	check(knee_width < .37 and knee_flex < 142.0 and knee_drift < .024,
 			prop.name + ": joelhos alinhados durante o passo")
+	check(started and ankle_gap > .20 and knee_gap > .19, prop.name + ": pernas mantêm lados distintos durante a subida")
+	if platform:
+		check(deck_penetration < .012, prop.name + ": pernas e botas passam acima da borda")
 
 func beach_exit() -> void:
 	var x := -6.0
