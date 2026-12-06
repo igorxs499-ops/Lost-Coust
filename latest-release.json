@@ -1,18 +1,20 @@
 {
   "version": "2.07",
-  "revision": 120,
+  "revision": 125,
   "date": "2026-12-06",
   "apk": "https://lost-coast.wintryferry16.chatgpt.site/apk",
-  "bytes": 54234599,
-  "sha256": "61e2148587dbccbc356181e899a041cbecf095550d9ae34c3b6101f4661ffc27",
-  "notes": "O APK voltou ao tamanho de cerca de 54 MB e mantém a atualização de corrida na água rasa.",
+  "bytes": 54255415,
+  "sha256": "75426023cac8a3a67aefd2c0f5e66a6385bd73a839637e67bfc7ab015d68a9b6",
+  "notes": "Corrigimos a subida de Arthur da água para pedras e plataformas.",
   "changes": {
     "fixes": [
-      "Restaurado o download ARM64 de cerca de 54 MB."
+      "As pernas mantêm espaço entre si e passam pela borda da plataforma sem atravessar a madeira."
     ],
-    "additions": [],
+    "additions": [
+      "Arthur pode sair da água pela praia, por pedras ou por plataformas."
+    ],
     "adjustments": [
-      "A corrida na água rasa continua com movimento de corrida e velocidade reduzida."
+      "Cada bota sobe antes de cruzar a borda e pousa no próprio apoio."
     ]
   }
 }
