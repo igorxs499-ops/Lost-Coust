@@ -52,7 +52,8 @@ func drive(delta: float, blend: float, planar: Vector3, lift: float, depth_veloc
 	if input_strength > .04:
 		var target_bearing := atan2(planar.x, planar.z)
 		yaw_error = angle_difference(bearing, target_bearing)
-		bearing = rotate_toward(bearing, target_bearing, 2.65 * delta)
+		var turn_speed := minf(2.65, 4.2 * absf(yaw_error))
+		bearing = rotate_toward(bearing, target_bearing, turn_speed * delta)
 	var turn := clampf(yaw_error * .26, -.27, .27) * input_strength
 	bank = lerpf(bank, turn, 1.0 - exp(-5.5 * delta))
 	var depth_input := lift * clampf(depth_velocity * signf(lift) / .72, 0.0, 1.0)
@@ -64,9 +65,12 @@ func drive(delta: float, blend: float, planar: Vector3, lift: float, depth_veloc
 	var speed := velocity.length()
 	var drag := .48 + .37 * speed
 	var aligned := lerpf(.45 + .55 * maxf(0.0, cos(yaw_error)), 1.0, absf(demand.y))
-	# Keep moving between power strokes. Drag and the lower recovery force carry the glide.
+	var press := arm_pressure(phase)
 	var kick := absf(sin(TAU * phase * 2.0))
-	var thrust := (2.05 + 4.15 * arm_pressure(phase) + 1.8 * kick * kick) * effort * aligned
+	# Shift recovery thrust into the pull at cruising speed. Keep the existing top-speed envelope.
+	var cruise := 1.0 - smoothstep(1.65, 2.25, speed)
+	var impulse := (1.22 * press - 1.42 * glide_weight(phase)) * cruise
+	var thrust := (2.05 + 4.15 * press + 1.8 * kick * kick + impulse) * effort * aligned
 	var result := velocity * exp(-drag * delta) + demand * thrust * delta
 	var hold := 1.0 - smoothstep(.06, .58, absf(depth_input))
 	result.y += ((depth_velocity - velocity.y) * 3.1 * hold + .20 * absf(depth_input)) * delta
@@ -85,15 +89,17 @@ func pose() -> void:
 		rig.set_bone_pose_rotation(bone, gait.repose.rotations[bone])
 	var previous_hips := rig.get_bone_pose_position(gait.hips)
 	var press := arm_pressure(phase) * effort
+	var glide := glide_weight(phase)
+	var flutter := sin(TAU * phase * 2.0) * effort
 	var hips := previous_hips
-	hips.y += .025 * (press - .22 * effort)
+	hips.y += .025 * (press - .22 * effort) + .008 * flutter
 	rig.set_bone_pose_position(gait.hips, hips)
 	var body := Basis(Vector3.RIGHT, trim)
 	var forward := body * Vector3.UP
 	var dorsal := forward.cross(Vector3.RIGHT)
-	rotate(gait.hips, Basis(forward, bank) * body)
-	rotate(gait.spine, Basis(Vector3.RIGHT, -.035 - .095 * press))
-	rotate(gait.chest, Basis(forward, -.32 * bank) * Basis(Vector3.RIGHT, -.06 * press))
+	rotate(gait.hips, Basis(forward, bank + .027 * flutter) * body)
+	rotate(gait.spine, Basis(Vector3.RIGHT, -.035 - .105 * press + .032 * glide * effort))
+	rotate(gait.chest, Basis(forward, -.38 * bank - .020 * flutter) * Basis(Vector3.RIGHT, -.083 * press))
 	rotate(gait.head, Basis(Vector3.RIGHT, -.17 - .08 * press))
 	for i in strokes.arms.size():
 		var side := 1.0 if i == 0 else -1.0
@@ -102,13 +108,13 @@ func pose() -> void:
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
 		var beat := TAU * phase * 2.0 + i * PI
-		var amplitude := lerpf(.045, .235, effort)
-		var knee := smoothstep(-.48, .91, -sin(beat - .53))
+		var amplitude := lerpf(.045, .220, effort) * (1.0 - .17 * glide)
+		var knee := smoothstep(-.64, .94, -sin(beat - .64))
 		# The thigh leads; knee bend and the ankle follow the kick with a delay.
 		rotate(foot.thigh, Basis(Vector3.RIGHT, -.055 + amplitude * sin(beat)))
-		rotate(foot.shin, Basis(Vector3.RIGHT, .08 + (.10 + .24 * effort) * knee))
-		rotate(foot.ankle, Basis(Vector3.RIGHT, .36 + .19 * effort * sin(beat - 1.05)))
-		rotate(foot.toe, Basis(Vector3.RIGHT, .05 * effort * sin(beat - 1.23)))
+		rotate(foot.shin, Basis(Vector3.RIGHT, .067 + (.11 + .23 * effort) * knee))
+		rotate(foot.ankle, Basis(Vector3.RIGHT, .35 + .245 * effort * sin(beat - 1.12) + .04 * glide * effort))
+		rotate(foot.toe, Basis(Vector3.RIGHT, .065 * effort * sin(beat - 1.30)))
 	for i in joints.size():
 		var bone := joints[i]
 		rig.set_bone_pose_rotation(bone, previous[i].slerp(rig.get_bone_pose_rotation(bone), weight))
@@ -116,13 +122,13 @@ func pose() -> void:
 
 
 func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, forward: Vector3, dorsal: Vector3) -> void:
-	var catch := smoothstep(.08, .30, cycle)
-	var pull := smoothstep(.27, .58, cycle)
-	var recovery := smoothstep(.61, 1.0, cycle)
+	var catch := smoothstep(.13, .29, cycle)
+	var pull := smoothstep(.245, .58, cycle)
+	var recovery := smoothstep(.61, .95, cycle)
 	var pressure := arm_pressure(cycle) * effort
 	var reach := forward * .45 + Vector3.RIGHT * side * .042 - dorsal * .072
-	var loaded := forward * .28 + Vector3.RIGHT * side * .25 - dorsal * .15
-	var sweep := forward * -.31 + Vector3.RIGHT * side * .16 - dorsal * .088
+	var loaded := forward * .29 + Vector3.RIGHT * side * .25 - dorsal * .16
+	var sweep := forward * -.32 + Vector3.RIGHT * side * .15 - dorsal * .095
 	var scull := forward * .14 + Vector3.RIGHT * side * (.23 + .034 * sin(TAU * cycle)) - dorsal * .29
 	var wrist := reach.lerp(loaded, catch).lerp(sweep, pull).lerp(reach, recovery)
 	wrist -= dorsal * (.11 * sin(PI * recovery))
@@ -130,7 +136,10 @@ func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, forward: Vect
 	rotate(arm.collar, Basis(forward, side * (.055 + .09 * pressure)))
 	var axis := wrist.normalized()
 	var reach_limit := arm.length_upper + arm.length_lower - .014
-	var distance := clampf(wrist.length(), .18, reach_limit)
+	var soft_reach := reach_limit - .04
+	var distance := maxf(.18, wrist.length())
+	if distance > soft_reach:
+		distance = reach_limit - .04 * exp(-(distance - soft_reach) / .04)
 	var along := (arm.length_upper ** 2 - arm.length_lower ** 2 + distance ** 2) / (2.0 * distance)
 	var bend := sqrt(maxf(0.0, arm.length_upper ** 2 - along ** 2))
 	var elbow_plane := (Vector3.RIGHT * side + dorsal * .56 - forward * .22).slide(axis).normalized()
@@ -140,20 +149,28 @@ func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, forward: Vect
 	var thumb := hinge.rotated(forearm, arm.neutral_pronation + side * .28 * pressure)
 	strokes.orient(arm.upper, strokes.palm_frame(elbow, hinge) * arm.upper_frame.inverse())
 	strokes.orient(arm.lower, strokes.palm_frame(forearm, thumb) * arm.lower_frame.inverse())
-	strokes.orient(arm.hand, strokes.palm_frame(forearm.lerp(-dorsal, .12 * pressure), thumb) * arm.palm.inverse())
+	var fingers := forearm.lerp(-dorsal, .15 * pressure).normalized()
+	var palm_normal := fingers.cross(thumb.slide(fingers).normalized()) * side
+	# Turn the palm toward the rear during the pull, with a bounded twist around the fingers.
+	var wrist_twist := palm_normal.cross(-forward).dot(fingers) * .64 * pressure
+	strokes.orient(arm.hand, strokes.palm_frame(fingers, thumb.rotated(fingers, wrist_twist)) * arm.palm.inverse())
 
 
 func arm_pressure(cycle: float) -> float:
 	return smoothstep(.22, .40, cycle) * (1.0 - smoothstep(.48, .63, cycle))
 
 
+func glide_weight(cycle: float) -> float:
+	return smoothstep(.82, .96, cycle) + 1.0 - smoothstep(.04, .16, cycle)
+
+
 func take_bubble(delta: float) -> bool:
-	if weight < .65 or effort < .24:
+	if weight < .65 or effort < .20:
 		return false
 	bubble_delay -= delta
-	if bubble_delay > 0.0 or arm_pressure(phase) < .5:
+	if bubble_delay > 0.0 or phase < .54 or phase > .72:
 		return false
-	bubble_delay = .82
+	bubble_delay = .92
 	return true
 
 
