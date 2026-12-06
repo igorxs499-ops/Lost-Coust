@@ -161,7 +161,7 @@ func pose(delta: float, water_height: float, waves: Vector2, speed: float) -> vo
 	rotate(gait.head, Basis(Vector3.UP, breath_side * .28 * breath + steering * .74)
 			* Basis(axis, breath_side * .53 * breath - rhythmic_roll * .21)
 			* Basis(Vector3.RIGHT, -.37 - .25 * breath))
-	lift_gaze(deg_to_rad(lerpf(2.0, -4.0, breath)), deg_to_rad(75.0))
+	lift_gaze(deg_to_rad(lerpf(4.0, 1.0, breath)), deg_to_rad(79.0))
 	for i in arms.size():
 		var stroke := fposmod(phase + .5 * i, 1.0)
 		stroke_arm(arms[i], 1.0 if i == 0 else -1.0, stroke)

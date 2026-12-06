@@ -5,14 +5,14 @@ const Feet := preload("res://scripts/ApoioDosPes.gd")
 const SurfaceStroke := preload("res://scripts/NadoDeSuperficie.gd")
 
 # Wrist relative to the shoulder: outward, below the torso, and forward.
-# Reach, catch, pull, finish, tuck the elbows, then extend under the chest.
+# Reach, open, catch, sweep inward, gather below the chest, and reach forward.
 const WRIST_PATH := [
-	Vector3(.069, .095, .441),
-	Vector3(.224, .155, .366),
-	Vector3(.325, .208, .141),
-	Vector3(.245, .177, -.168),
-	Vector3(.138, .279, -.073),
-	Vector3(.084, .210, .207),
+	Vector3(-.065, .082, .462),
+	Vector3(.108, .109, .427),
+	Vector3(.264, .184, .284),
+	Vector3(.179, .248, .133),
+	Vector3(-.059, .188, .172),
+	Vector3(-.093, .119, .352),
 ]
 
 var gait: Gait
@@ -125,7 +125,7 @@ func pose() -> void:
 	rotate(gait.chest, Basis(forward, -.38 * bank - .020 * flutter - .046 * float_cycle)
 			* Basis(Vector3.RIGHT, -.083 * press + .038 * sway))
 	rotate(gait.head, Basis(Vector3.RIGHT, -.17 - .08 * press - .041 * sway))
-	strokes.lift_gaze(0.0, deg_to_rad(85.0))
+	strokes.lift_gaze(deg_to_rad(2.0), deg_to_rad(88.0))
 	for i in strokes.arms.size():
 		var side := 1.0 if i == 0 else -1.0
 		var cycle := fposmod(phase - .028 * i, 1.0)
@@ -173,7 +173,11 @@ func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, balance: floa
 		distance = reach_limit - .04 * exp(-(distance - soft_reach) / .04)
 	var along := (arm.length_upper ** 2 - arm.length_lower ** 2 + distance ** 2) / (2.0 * distance)
 	var bend := sqrt(maxf(0.0, arm.length_upper ** 2 - along ** 2))
-	var elbow_plane := (Vector3.RIGHT * side + dorsal * .56).slide(axis).normalized()
+	# The elbows stay high at the catch, then close in front of the shoulders.
+	var gather := smoothstep(.36, .64, cycle) * (1.0 - smoothstep(.74, .95, cycle)) * stroke_blend
+	var elbow_pole := Vector3.RIGHT * side * lerpf(1.0, .48, gather)
+	elbow_pole += dorsal * lerpf(.64, .35, gather) + forward * .23 * stroke_blend
+	var elbow_plane := elbow_pole.slide(axis).normalized()
 	var elbow := axis * along + elbow_plane * bend
 	var forearm := (axis * distance - elbow).normalized()
 	var hinge := elbow.normalized().cross(forearm).normalized()
@@ -184,7 +188,9 @@ func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, balance: floa
 	var palm_normal := fingers.cross(thumb.slide(fingers).normalized()) * side
 	# Turn the palm toward the rear during the pull, with a bounded twist around the fingers.
 	var scull_twist := .29 * side * sin(balance + .55) * (1.0 - stroke_blend)
-	var wrist_twist := palm_normal.cross(-forward).dot(fingers) * .64 * pressure + scull_twist
+	var recover := smoothstep(.55, .73, cycle) * (1.0 - smoothstep(.87, 1.0, cycle)) * stroke_blend
+	var wrist_twist := palm_normal.cross(-forward).dot(fingers) * .64 * pressure
+	wrist_twist += palm_normal.cross(-dorsal).dot(fingers) * .34 * recover + scull_twist
 	strokes.orient(arm.hand, strokes.palm_frame(fingers, thumb.rotated(fingers, wrist_twist)) * arm.palm.inverse())
 
 
