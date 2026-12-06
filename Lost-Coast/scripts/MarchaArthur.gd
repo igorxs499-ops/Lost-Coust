@@ -174,14 +174,14 @@ static func match_support(p: float, common: float, captured: float) -> float:
 
 
 func update(delta: float, distance: float, speed: float, crouch: float, turn_rate: float,
-		acceleration: float, grounded_pace_change := false) -> void:
+		acceleration: float, grounded_pace_change := false, water_run := 0.0) -> void:
 	repose.update(delta)
 	var move_target := smoothstep(0.02, 0.62, speed)
-	var run_target := smoothstep(WALK_SPEED + .04, 3.0,speed) * (1.0 - crouch)
+	var run_target := maxf(smoothstep(WALK_SPEED + .04, 3.0, speed), water_run) * (1.0 - crouch)
 	movement = lerpf(movement, move_target, 1.0 - exp(-delta * (10.0 if move_target > movement else 8.0)))
 	running = lerpf(running, run_target, 1.0 - exp(-delta * 8.5))
 	var blend_rate := 1.-exp(-delta*10.)
-	run_weight = lerpf(run_weight,smoothstep(WALK_SPEED + .04, RUN_SPEED, speed)*(1.-crouch),blend_rate)
+	run_weight = lerpf(run_weight, maxf(smoothstep(WALK_SPEED + .04, RUN_SPEED, speed), water_run) * (1. - crouch), blend_rate)
 	stance_fraction = lerpf(WALK_SUPPORT, RUN_SUPPORT, run_weight)
 	transition_weight = movement * smoothstep(.012, .33, run_weight) * (1. - smoothstep(.67, .988, run_weight)) if grounded_pace_change else 0.
 	banking = lerpf(banking, clampf(turn_rate * speed * .075, -0.34, 0.34), 1.0 - exp(-delta * 9.0))
