@@ -161,6 +161,7 @@ func pose(delta: float, water_height: float, waves: Vector2, speed: float) -> vo
 	rotate(gait.head, Basis(Vector3.UP, breath_side * .28 * breath + steering * .74)
 			* Basis(axis, breath_side * .53 * breath - rhythmic_roll * .21)
 			* Basis(Vector3.RIGHT, -.37 - .25 * breath))
+	lift_gaze(deg_to_rad(lerpf(4.0, 1.0, breath)), deg_to_rad(79.0))
 	for i in arms.size():
 		var stroke := fposmod(phase + .5 * i, 1.0)
 		stroke_arm(arms[i], 1.0 if i == 0 else -1.0, stroke)
@@ -245,6 +246,18 @@ func palm_frame(fingers: Vector3, thumb: Vector3) -> Basis:
 
 func rotate(bone: int, adjustment: Basis) -> void:
 	orient(bone, adjustment * rig.get_bone_global_pose(bone).basis)
+
+
+func lift_gaze(target_pitch: float, extension_limit: float) -> void:
+	var head := gait.head
+	var neck := rig.get_bone_parent(head)
+	var face := (rig.get_bone_global_pose(head).basis * rig.get_bone_global_rest(head).basis.inverse()).z
+	var neck_forward := (rig.get_bone_global_pose(neck).basis * rig.get_bone_global_rest(neck).basis.inverse()).z
+	var pitch := atan2(face.y, face.z)
+	# Respect the neck on steep descents and keep the existing turn for breathing.
+	var max_pitch := atan2(neck_forward.y, neck_forward.z) + extension_limit
+	var correction := maxf(0.0, minf(target_pitch, max_pitch) - pitch)
+	rotate(head, Basis(Vector3.RIGHT, -correction))
 
 
 func orient(bone: int, orientation: Basis) -> void:

@@ -140,6 +140,7 @@ func pose() -> void:
 	var spine_pitch := deg_to_rad(23.0) * fold
 	var chest_pitch := deg_to_rad(15.0) * fold
 	var trunk_direction := Basis(Vector3.RIGHT, pitch + spine_pitch + chest_pitch) * Vector3.UP
+	var dorsal := trunk_direction.cross(Vector3.RIGHT)
 	for i in joints.size():
 		var bone := joints[i]
 		from[i] = rig.get_bone_pose_rotation(bone)
@@ -154,28 +155,29 @@ func pose() -> void:
 	rotate(gait.chest, Basis(Vector3.RIGHT, chest_pitch - .018 * level_out))
 	var tuck_chin := smoothstep(.06, .30, elapsed) * (1.0 - smoothstep(.36, .69, elapsed))
 	rotate(gait.head, Basis(Vector3.RIGHT, .18 * tuck_chin - .21 * level_out))
+	# Follow the entry while the body tips, then look ahead as it levels out.
+	swim.lift_gaze(deg_to_rad(lerpf(-42.0, 2.0, level_out)), deg_to_rad(lerpf(62.0, 86.0, level_out)))
 	for i in swim.arms.size():
 		var arm := swim.arms[i]
 		var side := 1.0 if i == 0 else -1.0
 		var time := elapsed - .022 * i
-		var reach_down := smoothstep(.12, .37, time)
-		var catch := smoothstep(.31, .45, time)
-		var pull := smoothstep(.39, .66, time)
-		var pressure := smoothstep(.32, .48, time) * (1.0 - smoothstep(.54, .69, time))
-		var recover := smoothstep(.65, 1.02, time)
-		var front := Vector3(side * .061, -.023, .462)
-		var down := Vector3(side * .074, -.39, .28)
-		var loaded := Vector3(side * .166, -.36, .21)
-		var sweep := -trunk_direction * .31 + Vector3(side * .205, -.075, -.025)
-		var stream := trunk_direction * .461 + Vector3(side * .017, -.019, .011)
-		# Recover around the outside of the rib cage before extending into the glide.
-		var arc := Vector3(side * .105, -.092, .036) * sin(PI * recover)
-		var press := Vector3(side * .016, -.038, -.016) * pressure
-		var entry := front.lerp(down, reach_down).lerp(loaded, catch)
-		# Follow an arc down and out so the hand does not cut across the elbow's bend axis.
-		var draw := entry.lerp(sweep, pull) + Vector3(side * .09, -.14, .015) * sin(PI * pull)
-		var target := draw.lerp(stream, recover) + press + arc
-		place_hand(arm, side, target, pressure, recover)
+		var drop := smoothstep(.12, .38, time)
+		var catch := smoothstep(.35, .48, time)
+		var pull := smoothstep(.41, .69, time)
+		var pressure := smoothstep(.36, .49, time) * (1.0 - smoothstep(.56, .71, time))
+		var fold_arms := smoothstep(.68, .85, time)
+		var reach := smoothstep(.77, 1.05, time)
+		var outside := Vector3.RIGHT * side
+		var front := Vector3.BACK * .464 + outside * .045 - Vector3.UP * .025
+		var stream := trunk_direction * .471 - outside * .048 - dorsal * .072
+		var loaded := trunk_direction * .305 + outside * .152 - dorsal * .138
+		var finish := -trunk_direction * .379 + outside * .073 - dorsal * .069
+		var under_chest := trunk_direction * .13 + outside * .064 - dorsal * .232
+		# Enter narrow, sweep to the thighs once, then fold the arms beneath the chest.
+		var target := front.lerp(stream, drop).lerp(loaded, catch)
+		target = target.lerp(finish, pull) + (outside * .057 - dorsal * .054) * sin(PI * pull)
+		target = target.lerp(under_chest, fold_arms).lerp(stream, reach)
+		place_hand(arm, side, target, pressure, reach, trunk_direction, dorsal)
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
 		var time := elapsed - .038 * i
@@ -197,7 +199,8 @@ func pose() -> void:
 	rig.set_bone_pose_position(gait.hips, original_hips.lerp(hips, weight))
 
 
-func place_hand(arm: Forward.Arm, side: float, target: Vector3, pressure: float, reach: float) -> void:
+func place_hand(arm: Forward.Arm, side: float, target: Vector3, pressure: float, reach: float,
+		trunk_direction: Vector3, dorsal: Vector3) -> void:
 	rotate(arm.collar, Basis(Vector3.UP, side * (.036 * reach - .045 * pressure))
 			* Basis(Vector3.BACK, side * (.056 - .029 * pressure + .057 * reach)))
 	var axis := target.normalized()
@@ -208,14 +211,14 @@ func place_hand(arm: Forward.Arm, side: float, target: Vector3, pressure: float,
 		distance = limit - .045 * exp(-(distance - soft_start) / .045)
 	var along := (arm.length_upper ** 2 - arm.length_lower ** 2 + distance ** 2) / (2.0 * distance)
 	var bend := sqrt(maxf(0., arm.length_upper ** 2 - along ** 2))
-	var outward := Vector3(side, .25, -.19).slide(axis).normalized()
+	var outward := (Vector3.RIGHT * side + dorsal * .52 + trunk_direction * .16).slide(axis).normalized()
 	var elbow := axis * along + outward * bend
 	var forearm := (axis * distance - elbow).normalized()
 	var hinge := elbow.normalized().cross(forearm).normalized()
 	var thumb := hinge.rotated(forearm, arm.neutral_pronation + side * (.29 * pressure - .09 * reach))
 	swim.orient(arm.upper, swim.palm_frame(elbow, hinge) * arm.upper_frame.inverse())
 	swim.orient(arm.lower, swim.palm_frame(forearm, thumb) * arm.lower_frame.inverse())
-	var fingers := forearm.lerp(axis, .16).lerp(Vector3.DOWN, .12 * pressure)
+	var fingers := forearm.lerp(axis, .16).lerp(-dorsal, .12 * pressure)
 	swim.orient(arm.hand, swim.palm_frame(fingers, thumb) * arm.palm.inverse())
 
 

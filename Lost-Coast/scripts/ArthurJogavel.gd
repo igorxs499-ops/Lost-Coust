@@ -26,6 +26,7 @@ const Seabed := preload("res://scripts/FundoDoMar.gd")
 const Swim := preload("res://scripts/NatacaoArthur.gd")
 const Wading := preload("res://scripts/MarchaNaAgua.gd")
 const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
+const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
 
 @onready var model: Node3D = $Modelo
 @onready var animator: AnimationPlayer = $Modelo.find_child("AnimationPlayer", true, false)
@@ -37,6 +38,9 @@ var ocean: Ocean
 var swimmer: Swim
 var wading: Wading
 var water_transition := WaterTransition.new()
+var water_ledge := WaterLedge.new()
+var wet_exit_time := 0.0
+var exit_drop_interval := 0.0
 var last_water_support := 0.
 var held_water_lift := false
 var spawn := Vector3.ZERO
@@ -96,6 +100,8 @@ func set_controlled(controlled: bool) -> void:
 		swimmer.exit_age = -1.
 		swimmer.entry_age = -1.
 		swimmer.return_age = -1.
+		water_ledge.stop()
+		wet_exit_time = 0.0
 		water_transition.reset()
 		last_water_support = 0.
 		held_water_lift = false
@@ -194,7 +200,7 @@ func water_level(point: Vector2) -> float:
 
 
 func request_dive() -> void:
-	if swimmer.active:
+	if swimmer.active and not water_ledge.active:
 		swimmer.dive.requested = true
 
 
@@ -234,11 +240,12 @@ func resize_water_capsule(height: float) -> void:
 	capsule.position.y = height * .5 + .001
 
 
-func exit_water(with_transition := false) -> void:
+func exit_water(with_transition := false, from_ledge := false) -> void:
 	if with_transition:
-		swimmer.begin_exit(foot_support)
+		swimmer.begin_exit(foot_support, from_ledge)
 		gait.step_phase = .13 + .5 * swimmer.first_boot
 		move_begun = true
+		wet_exit_time = .74
 	swimmer.active = false
 	swimmer.dive.reset()
 	swimmer.underwater.reset()
@@ -254,6 +261,9 @@ func exit_water(with_transition := false) -> void:
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var pressed_water_lift := water_axis > .25 and not held_water_lift
 	held_water_lift = water_axis > .25
+	if water_ledge.active:
+		step_water_ledge(delta)
+		return
 	var immersion := 0.0
 	var water_point := Vector2(global_position.x, global_position.z)
 	if ocean != null:
@@ -280,6 +290,12 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			water_transition.reset()
 			last_water_support = 0.
 		if swimmer.active:
+			if water_ledge.ready_to_probe(delta, direction, water_axis, swimmer) and water_ledge.begin(
+					self, direction, water_transition.mean_level, swimmer, foot_support,
+					(capsule.shape as CapsuleShape3D).radius, STANDING_HEIGHT):
+				wet_exit_time = water_ledge.duration
+				step_water_ledge(delta)
+				return
 			if swimmer.entering:
 				resize_water_capsule(lerpf(Swim.CAPSULE_HEIGHT, STANDING_HEIGHT, swimmer.land_mix))
 			elif pressed_water_lift and swimmer.draft > Swim.SURFACE_DRAFT + .24 and velocity.y < .25:
@@ -329,6 +345,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var pace_limit := wading.regulate_speed(goal_speed) if can_wade else lerpf(goal_speed, CROUCH_SPEED, low) * lerpf(1.0, .55, legacy_water)
 	if leaving_water:
 		pace_limit = minf(pace_limit, lerpf(.70, WALK_SPEED, swimmer.land_mix))
+		if not swimmer.ledge_boots.is_empty():
+			pace_limit *= smoothstep(.13, .46, swimmer.exit_age)
 	var desired := Vector3.ZERO if stand.active else direction * pace_limit
 	var from := global_position
 	var destination := global_position + desired * delta
@@ -495,6 +513,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		wading.pose(delta, actual, beach, ocean)
 	if leaving_water:
 		swimmer.finish_exit_pose(delta, grounded, foot_support, beach)
+	if wet_exit_time > 0.0:
+		emit_exit_drops(delta)
 	if shared_cycle:
 		wading.emit_steps(delta, actual, beach, ocean)
 	if not is_low and jump.state != JumpMotion.State.GROUND:
@@ -502,6 +522,43 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if grounded:
 			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
 	previous_speed = speed
+
+
+func step_water_ledge(delta: float) -> void:
+	var outcome := water_ledge.move(delta, self)
+	if outcome == WaterLedge.Step.BLOCKED:
+		swimmer.dive.requested = false
+		swimmer.capture_pose()
+		swimmer.return_land_mix = 0.0
+		swimmer.return_age = 0.0
+		velocity = Vector3.ZERO
+		wet_exit_time = 0.0
+		return
+	desired_yaw = atan2(water_ledge.heading.x, water_ledge.heading.z)
+	model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-12.0 * delta))
+	water_ledge.pose(delta, swimmer, foot_support)
+	emit_exit_drops(delta)
+	if outcome == WaterLedge.Step.LANDED:
+		water_ledge.stop()
+		velocity = Vector3.ZERO
+		exit_water(true, true)
+
+
+func emit_exit_drops(delta: float) -> void:
+	wet_exit_time = maxf(0.0, wet_exit_time - delta)
+	exit_drop_interval -= delta
+	if exit_drop_interval > 0.0 or ocean == null:
+		return
+	exit_drop_interval = .11
+	var point := skeleton.to_global(skeleton.get_bone_global_pose(gait.hips).origin)
+	point += Vector3(sin(model.rotation.y + PI * .5), -.04, cos(model.rotation.y + PI * .5)) * (
+			.13 if absi(roundi(wet_exit_time / .11)) % 2 == 0 else -.13)
+	var sample := Vector2(point.x, point.z)
+	if point.y > ocean.surface(sample) + .065:
+		var floor_y := beach.surface(sample)
+		if water_ledge.active and water_ledge.age / water_ledge.duration > .73:
+			floor_y = maxf(floor_y, water_ledge.top)
+		ocean.exit_drops(point, velocity, floor_y, 2 if wet_exit_time > .25 else 1)
 
 
 func dive_effects(delta: float) -> void:

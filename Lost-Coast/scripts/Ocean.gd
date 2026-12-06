@@ -274,13 +274,21 @@ func foot_impact(point: Vector2, motion: Vector3, column: float, foot_velocity: 
 
 
 func spray(point: Vector2, motion: Vector3, column: float, down: float, current: Vector3) -> void:
+	spray_pool().impact(Vector3(point.x, surface(point), point.y), motion, column, down, current)
+
+
+func spray_pool() -> FootSpray:
 	if foot_spray == null:
 		foot_spray = FootSpray.new()
 		foot_spray.name = "RespingosDaMarcha"
 		add_child(foot_spray)
 	if not materials.is_empty():
 		foot_spray.sync_light(materials[0])
-	foot_spray.impact(Vector3(point.x, surface(point), point.y), motion, column, down, current)
+	return foot_spray
+
+
+func exit_drops(point: Vector3, motion: Vector3, floor_y: float, count: int) -> void:
+	spray_pool().drip(point, motion, floor_y, count)
 
 
 func dive_splash(point: Vector2, heading: Vector3) -> void:
