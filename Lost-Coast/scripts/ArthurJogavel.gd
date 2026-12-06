@@ -524,9 +524,9 @@ func dive_effects(delta: float) -> void:
 func underwater_effects(delta: float) -> void:
 	if swimmer.dive.active or not swimmer.underwater.take_bubble(delta):
 		return
-	var head := skeleton.to_global(skeleton.get_bone_global_pose(gait.head).origin)
-	var point := Vector2(head.x, head.z)
-	if ocean.surface(point) - head.y > .19:
-		var yaw := model.rotation.y
-		var forward := Vector3(sin(yaw), 0.0, cos(yaw))
-		ocean.dive_bubbles(head + forward * .08, get_real_velocity(), 1, .64)
+	var head := skeleton.get_bone_global_pose(gait.head)
+	var facing := head.basis * skeleton.get_bone_global_rest(gait.head).basis.inverse()
+	var mouth := skeleton.to_global(head.origin + facing * Vector3(0.0, .035, .092))
+	var point := Vector2(mouth.x, mouth.z)
+	if ocean.surface(point) - mouth.y > .19:
+		ocean.dive_bubbles(mouth, get_real_velocity(), 1, .61)
