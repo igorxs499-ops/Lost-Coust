@@ -4,6 +4,17 @@ const Gait := preload("res://scripts/MarchaArthur.gd")
 const Feet := preload("res://scripts/ApoioDosPes.gd")
 const SurfaceStroke := preload("res://scripts/NadoDeSuperficie.gd")
 
+# Wrist relative to the shoulder: outward, below the torso, and forward.
+# Reach, catch, pull, finish, tuck the elbows, then extend under the chest.
+const WRIST_PATH := [
+	Vector3(.069, .095, .418),
+	Vector3(.217, .155, .354),
+	Vector3(.311, .208, .141),
+	Vector3(.240, .177, -.154),
+	Vector3(.138, .279, -.073),
+	Vector3(.084, .210, .207),
+]
+
 var gait: Gait
 var feet: Feet
 var strokes: SurfaceStroke
@@ -65,7 +76,7 @@ func drive(delta: float, blend: float, planar: Vector3, lift: float, depth_veloc
 	var demand := Vector3(forward.x * input_strength, depth_input, forward.z * input_strength).limit_length()
 	var amount := demand.length()
 	effort = lerpf(effort, amount, 1.0 - exp(-5.2 * delta))
-	phase = fposmod(phase + delta * lerpf(.51, 1.14, effort), 1.0)
+	phase = fposmod(phase + delta * lerpf(.53, .94, effort), 1.0)
 	var speed := velocity.length()
 	# Let the stroke finish while the swimmer still has momentum after releasing input.
 	var carry := .58 * smoothstep(.18, 1.60, speed)
@@ -76,18 +87,16 @@ func drive(delta: float, blend: float, planar: Vector3, lift: float, depth_veloc
 	var drag := .48 + .37 * speed
 	var aligned := lerpf(.45 + .55 * maxf(0.0, cos(yaw_error)), 1.0, absf(demand.y))
 	var press := arm_pressure(phase)
-	var kick := absf(sin(TAU * phase * 2.0))
-	# Shift recovery thrust into the pull at cruising speed. Keep the existing top-speed envelope.
-	var cruise := 1.0 - smoothstep(1.65, 2.25, speed)
-	var impulse := (1.22 * press - 1.42 * glide_weight(phase)) * cruise
-	var thrust := (2.05 + 4.15 * press + 1.8 * kick * kick + impulse) * effort * aligned
+	var kick := sin(TAU * phase * 2.0)
+	var thrust := (2.55 + 3.45 * press + 1.2 * kick * kick) * effort * aligned
 	var result := velocity * exp(-drag * delta) + demand * thrust * delta
 	var hold := 1.0 - smoothstep(.06, .58, absf(depth_input))
 	result.y += ((depth_velocity - velocity.y) * 3.1 * hold + .20 * absf(depth_input)) * delta
 	var horizontal_speed := velocity.slide(Vector3.UP).length()
 	var path_pitch := atan2(demand.y * .73 + velocity.y * .22, .88 + horizontal_speed * .30)
 	trim = lerpf(trim, clampf(PI * .5 - path_pitch, .75, 2.28), 1.0 - exp(-5.1 * delta))
-	return result
+	# Keep the approved underwater speed ceiling while the stroke timing changes.
+	return result.limit_length(3.0)
 
 
 func pose() -> void:
@@ -108,7 +117,7 @@ func pose() -> void:
 	hips.y += .025 * (press - .22 * effort) + .008 * flutter + .020 * float_cycle
 	hips.x += .013 * sway
 	rig.set_bone_pose_position(gait.hips, hips)
-	var body := Basis(Vector3.RIGHT, trim - .13 * hover + .040 * sway)
+	var body := Basis(Vector3.RIGHT, trim - .48 * hover + .047 * sway)
 	var forward := body * Vector3.UP
 	var dorsal := forward.cross(Vector3.RIGHT)
 	rotate(gait.hips, Basis(forward, bank + .027 * flutter + .062 * float_cycle) * body)
@@ -123,12 +132,12 @@ func pose() -> void:
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
 		var beat := TAU * phase * 2.0 + i * PI
-		var amplitude := lerpf(.045, .220, effort) * (1.0 - .17 * glide)
+		var amplitude := lerpf(.045, .177, effort) * (1.0 - .17 * glide)
 		var knee := smoothstep(-.64, .94, -sin(beat - .64))
 		var balance_kick := hover_clock * 2.0 + i * PI
 		# The thigh leads; knee bend and the ankle follow the kick with a delay.
-		var thigh := lerpf(-.04 + .12 * sin(balance_kick), -.055 + amplitude * sin(beat), stroke_blend)
-		var shin := lerpf(.19 + .081 * sin(balance_kick - .70), .067 + (.11 + .23 * effort) * knee, stroke_blend)
+		var thigh := lerpf(-.09 + .18 * sin(balance_kick), -.055 + amplitude * sin(beat), stroke_blend)
+		var shin := lerpf(.25 + .14 * sin(balance_kick - .70), .067 + (.11 + .19 * effort) * knee, stroke_blend)
 		var ankle := lerpf(.32 + .11 * sin(balance_kick - 1.13),
 				.35 + .245 * effort * sin(beat - 1.12) + .04 * glide * effort, stroke_blend)
 		var toe := lerpf(.024 * sin(balance_kick - 1.35), .065 * effort * sin(beat - 1.30), stroke_blend)
@@ -144,20 +153,14 @@ func pose() -> void:
 
 func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, balance: float,
 		forward: Vector3, dorsal: Vector3) -> void:
-	var catch := smoothstep(.13, .29, cycle)
-	var pull := smoothstep(.245, .58, cycle)
-	var recovery := smoothstep(.56, .99, cycle)
 	var pressure := arm_pressure(cycle) * effort
-	var reach := forward * (.443 + .011 * sin(TAU * cycle)) + Vector3.RIGHT * side * .042 - dorsal * .072
-	var loaded := forward * .29 + Vector3.RIGHT * side * .25 - dorsal * .16
-	var sweep := forward * -.32 + Vector3.RIGHT * side * .15 - dorsal * .095
-	var scull := forward * (.18 + .064 * cos(balance)) + Vector3.RIGHT * side * (.235 + .081 * sin(balance))
-	scull -= dorsal * (.24 + .050 * sin(balance - .83))
-	var draw := reach.lerp(loaded, catch).lerp(sweep, pull)
-	draw += (Vector3.RIGHT * side * .088 - dorsal * .068) * sin(PI * pull)
-	var wrist := draw.lerp(reach, recovery) - dorsal * (.11 * sin(PI * recovery))
-	wrist = scull.lerp(wrist, stroke_blend)
-	rotate(arm.collar, Basis(forward, side * (.055 + .09 * pressure)))
+	var point := sample_wrist(cycle)
+	var scull := Vector3(.259 + .116 * sin(balance), .284 + .061 * sin(balance - .73),
+			.153 + .108 * cos(balance))
+	point = scull.lerp(point, stroke_blend)
+	var wrist := forward * point.z + Vector3.RIGHT * side * point.x - dorsal * point.y
+	var balance_shoulder := .048 * sin(balance - .38) * (1.0 - stroke_blend)
+	rotate(arm.collar, Basis(forward, side * (.055 + .09 * pressure + balance_shoulder)))
 	var axis := wrist.normalized()
 	var reach_limit := arm.length_upper + arm.length_lower - .014
 	var soft_reach := reach_limit - .04
@@ -166,7 +169,7 @@ func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, balance: floa
 		distance = reach_limit - .04 * exp(-(distance - soft_reach) / .04)
 	var along := (arm.length_upper ** 2 - arm.length_lower ** 2 + distance ** 2) / (2.0 * distance)
 	var bend := sqrt(maxf(0.0, arm.length_upper ** 2 - along ** 2))
-	var elbow_plane := (Vector3.RIGHT * side + dorsal * .56 - forward * .22).slide(axis).normalized()
+	var elbow_plane := (Vector3.RIGHT * side + dorsal * .56).slide(axis).normalized()
 	var elbow := axis * along + elbow_plane * bend
 	var forearm := (axis * distance - elbow).normalized()
 	var hinge := elbow.normalized().cross(forearm).normalized()
@@ -176,13 +179,22 @@ func stroke_arm(arm: SurfaceStroke.Arm, side: float, cycle: float, balance: floa
 	var fingers := forearm.lerp(-dorsal, .15 * pressure).normalized()
 	var palm_normal := fingers.cross(thumb.slide(fingers).normalized()) * side
 	# Turn the palm toward the rear during the pull, with a bounded twist around the fingers.
-	var scull_twist := .18 * side * sin(balance + .55) * (1.0 - stroke_blend)
+	var scull_twist := .29 * side * sin(balance + .55) * (1.0 - stroke_blend)
 	var wrist_twist := palm_normal.cross(-forward).dot(fingers) * .64 * pressure + scull_twist
 	strokes.orient(arm.hand, strokes.palm_frame(fingers, thumb.rotated(fingers, wrist_twist)) * arm.palm.inverse())
 
 
+func sample_wrist(cycle: float) -> Vector3:
+	var count := WRIST_PATH.size()
+	var position := cycle * count
+	var index := floori(position) % count
+	var current: Vector3 = WRIST_PATH[index]
+	return current.cubic_interpolate(WRIST_PATH[(index + 1) % count],
+			WRIST_PATH[posmod(index - 1, count)], WRIST_PATH[(index + 2) % count], fposmod(position, 1.0))
+
+
 func arm_pressure(cycle: float) -> float:
-	return smoothstep(.22, .40, cycle) * (1.0 - smoothstep(.48, .63, cycle))
+	return smoothstep(.15, .31, cycle) * (1.0 - smoothstep(.43, .59, cycle))
 
 
 func glide_weight(cycle: float) -> float:
