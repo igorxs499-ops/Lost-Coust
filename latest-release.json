@@ -1,21 +1,20 @@
 {
   "version": "2.07",
-  "revision": 117,
+  "revision": 118,
   "date": "2026-12-06",
   "apk": "https://lost-coast.wintryferry16.chatgpt.site/apk",
   "bytes": 54234599,
-  "sha256": "c99d7d0db48f78cec695ca10430bc397ac2b3a5ed898d3ad98c1f4d89a7102e0",
-  "notes": "Braçadas e espera subaquática do Arthur mais contínuas, com transições suaves ao subir e descer.",
+  "sha256": "f6dae7947e45acf3f97d35429959712f80caf133105bcc2872ebd2ea89279e00",
+  "notes": "Arthur continua correndo ao entrar na água rasa, com velocidade reduzida pela resistência da água.",
   "changes": {
     "fixes": [
-      "Arthur mantém braços, tronco e pernas em movimento suave quando fica parado submerso.",
-      "As braçadas deixam de apresentar a travada no fim do movimento e na retomada do nado.",
-      "As transições das braçadas durante a subida e a descida ficaram mais contínuas."
+      "Entrar correndo na água rasa mantém a pose e o ritmo de corrida.",
+      "A redução de velocidade na água deixa de trocar automaticamente a corrida por caminhada."
     ],
     "additions": [],
     "adjustments": [
-      "A trajetória das mãos e o equilíbrio do corpo ficaram mais naturais.",
-      "A velocidade máxima do nado subaquático permanece no limite anterior."
+      "Corrida na água é mais lenta que em terra e mais rápida que a caminhada aquática.",
+      "Passadas, apoio dos pés e movimento dos braços acompanham a corrida na água rasa."
     ]
   }
 }
