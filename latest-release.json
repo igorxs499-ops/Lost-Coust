@@ -1,0 +1,21 @@
+{
+  "version": "2.08",
+  "revision": 117,
+  "date": "2026-12-06",
+  "notes": "Corrige o repouso e suaviza as braçadas de Arthur debaixo d’água.",
+  "changes": {
+    "fixes": [
+      "Arthur movimenta braços e pernas para se sustentar enquanto está parado debaixo d’água.",
+      "As braçadas seguem um ciclo contínuo ao avançar, subir e descer."
+    ],
+    "additions": [],
+    "adjustments": [
+      "A recuperação dos braços e o impulso das pernadas ficaram mais graduais."
+    ]
+  },
+  "apk": "https://raw.githubusercontent.com/igorxs499-ops/Lost-Coust/8fa5327506d6a34ba38c46728d6e4c2661f2cfd8/Lost-Coast-2.08-Online-ARM64.apk",
+  "bytes": 54234599,
+  "sha256": "18b84a621c3e259ffa6209ad571bb8b583b385aec99ad015ceadc565f60d90b7",
+  "min_android": "7.0",
+  "package": "org.linhademare.resgate.corridacm.arthuronline.edicaoonline"
+}
