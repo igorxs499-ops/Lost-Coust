@@ -240,9 +240,9 @@ func resize_water_capsule(height: float) -> void:
 	capsule.position.y = height * .5 + .001
 
 
-func exit_water(with_transition := false) -> void:
+func exit_water(with_transition := false, from_ledge := false) -> void:
 	if with_transition:
-		swimmer.begin_exit(foot_support)
+		swimmer.begin_exit(foot_support, from_ledge)
 		gait.step_phase = .13 + .5 * swimmer.first_boot
 		move_begun = true
 		wet_exit_time = .74
@@ -345,6 +345,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var pace_limit := wading.regulate_speed(goal_speed) if can_wade else lerpf(goal_speed, CROUCH_SPEED, low) * lerpf(1.0, .55, legacy_water)
 	if leaving_water:
 		pace_limit = minf(pace_limit, lerpf(.70, WALK_SPEED, swimmer.land_mix))
+		if not swimmer.ledge_boots.is_empty():
+			pace_limit *= smoothstep(.13, .46, swimmer.exit_age)
 	var desired := Vector3.ZERO if stand.active else direction * pace_limit
 	var from := global_position
 	var destination := global_position + desired * delta
@@ -539,7 +541,7 @@ func step_water_ledge(delta: float) -> void:
 	if outcome == WaterLedge.Step.LANDED:
 		water_ledge.stop()
 		velocity = Vector3.ZERO
-		exit_water(true)
+		exit_water(true, true)
 
 
 func emit_exit_drops(delta: float) -> void:

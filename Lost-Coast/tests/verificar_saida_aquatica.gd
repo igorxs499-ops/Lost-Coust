@@ -40,6 +40,9 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 	var push_started := false
 	var hand_error := 0.0
 	var hand_samples := 0
+	var climb_ticks := 0
+	var recovery_slip := 0.0
+	var clearance_time := 0.0
 	var planted := false
 	var early_plant := false
 	var max_step := 0.0
@@ -52,14 +55,16 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 		var ledge = actor.water_ledge
 		if ledge.active:
 			started = true
+			climb_ticks += 1
 			push_started = push_started or ledge.high == platform
 			var phase: float = ledge.age / ledge.duration
-			if phase >= .35 and phase <= .55:
-				var arm: int = actor.swimmer.forward.arms[0].hand
-				var wrist := actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(arm).origin) as Vector3
-				var target: Vector3 = ledge.palm_points[0] - ledge.heading * .054 + ledge.palm_normals[0] * .036
-				hand_error = maxf(hand_error, wrist.distance_to(target))
-				hand_samples += 1
+			if phase >= .35 and phase <= .65:
+				for i in actor.swimmer.forward.arms.size():
+					var arm: int = actor.swimmer.forward.arms[i].hand
+					var wrist: Vector3 = actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(arm).origin)
+					var target: Vector3 = ledge.wrist_anchors[i]
+					hand_error = maxf(hand_error, wrist.distance_to(target))
+					hand_samples += 1
 			if phase > .92:
 				var foot = actor.foot_support.feet[0]
 				var boot: Transform3D = actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(foot.ankle)
@@ -71,15 +76,27 @@ func climb(prop: Node3D, lip: float, platform: bool) -> void:
 				var boot: Transform3D = actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(foot.ankle)
 				var heel := boot * (foot.heel_local as Vector3)
 				early_plant = early_plant or absf(heel.y - ledge.boot_points[lead].y) < .046
+		elif actor.swimmer.exiting and not actor.swimmer.ledge_boots.is_empty():
+			clearance_time = ledge.duration
+			if actor.swimmer.exit_age > .0 and actor.swimmer.exit_age < .15:
+				for i in actor.foot_support.feet.size():
+					var foot = actor.foot_support.feet[i]
+					var boot: Vector3 = actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(foot.ankle).origin)
+					var anchor: Vector3 = actor.swimmer.ledge_boots[i].origin
+					recovery_slip = maxf(recovery_slip, (boot - anchor).slide(Vector3.UP).length())
 		if coast.ocean.foot_spray != null:
 			drip = drip or coast.ocean.foot_spray.drops.any(func(d): return not is_inf(d.solid_floor))
 		if started and not ledge.active and not actor.swimmer.active and not actor.swimmer.exiting:
 			break
 	check(started and push_started, prop.name + ": modo de subida")
 	print("Sonda ", prop.name, " início ", start, " final ", actor.global_position, " chão=", actor.is_on_floor(),
-			" mão=", hand_error, " pé=", planted, " passo=", max_step, " gotas=", drip)
+			" mãos=", hand_error, " pé=", planted, " passo=", max_step, " gotas=", drip,
+			" duração=", climb_ticks * DT, " deslizamento=", recovery_slip)
 	check(started and not actor.swimmer.active and not actor.swimmer.exiting and actor.is_on_floor(), prop.name + ": recuperação no chão")
-	check(hand_samples > 4 and hand_error < .11 and early_plant and planted and max_step < .09 and drip,
+	var expected_time := (1.48 if platform else 1.19) / .90
+	check(absf(expected_time - clearance_time) < .001 and absf(climb_ticks * DT - clearance_time) <= DT,
+			prop.name + ": animação e deslocamento a 90%")
+	check(hand_samples > 20 and hand_error < .020 and recovery_slip < .02 and early_plant and planted and max_step < .09 and drip,
 			prop.name + ": apoios e movimento")
 
 func beach_exit() -> void:

@@ -9,6 +9,7 @@ const MIN_LIP := .12
 const MAX_LIP := .63
 const MAX_REACH := .66
 const TOP_CLEARANCE := .026
+const CLIMB_RATE := .90
 
 enum Step { BLOCKED, CLIMBING, LANDED }
 
@@ -25,6 +26,7 @@ var top := 0.0
 var lead_foot := 0
 var palm_points := PackedVector3Array()
 var palm_normals := PackedVector3Array()
+var wrist_anchors := PackedVector3Array()
 var boot_points := PackedVector3Array()
 var boot_normals := PackedVector3Array()
 var initial_wrists := PackedVector3Array()
@@ -81,6 +83,7 @@ func begin(actor: CharacterBody3D, input: Vector3, level: float, swimmer: Swim, 
 	var side := Vector3.UP.cross(heading)
 	palm_points.clear()
 	palm_normals.clear()
+	wrist_anchors.clear()
 	for lane in [1.0, -1.0]:
 		var point: Vector3 = edge + heading * .19 + side * (.205 * lane)
 		var palm := top_hit(space, point, level, .72)
@@ -92,6 +95,8 @@ func begin(actor: CharacterBody3D, input: Vector3, level: float, swimmer: Swim, 
 			return false
 		palm_points.append(contact)
 		palm_normals.append(palm.normal)
+		var normal: Vector3 = palm.normal
+		wrist_anchors.append(contact - heading.slide(normal).normalized() * .054 + normal * .036)
 	if absf(palm_points[0].y - palm_points[1].y) > .16:
 		return false
 	top = maxf(palm_points[0].y, palm_points[1].y)
@@ -153,7 +158,8 @@ func begin(actor: CharacterBody3D, input: Vector3, level: float, swimmer: Swim, 
 		initial_boots.append(rig.global_transform * rig.get_bone_global_pose(foot.ankle))
 	lead_foot = 0 if initial_boots[0].origin.y >= initial_boots[1].origin.y else 1
 	age = 0.0
-	duration = 1.48 if high else 1.19
+	# Movement and the contact poses use this same clock.
+	duration = (1.48 if high else 1.19) / CLIMB_RATE
 	active = true
 	return true
 
@@ -187,37 +193,37 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 	var rig := swimmer.rig
 	var press := smoothstep(.14, .42, phase) * (1.0 - smoothstep(.65, .98, phase))
 	var gather := smoothstep(.08, .40, phase)
-	var straighten := smoothstep(.72, 1.0, phase)
+	var straighten := smoothstep(.77, 1.0, phase)
 	var over_hands := smoothstep(.23, .54, phase) * (1.0 - smoothstep(.66, .94, phase))
 	gait.repose.update(delta)
 	for bone in rig.get_bone_count():
 		rig.set_bone_pose_rotation(bone, gait.repose.rotations[bone])
 	var hips := gait.rest[gait.hips]
 	hips.y = lerpf(.58 if high else .64, .83, straighten) - .38 * over_hands
-	hips.z += .052 * press
-	hips.x += feet.feet[lead_foot].lane * .043 * smoothstep(.58, .79, phase) * (1.0 - straighten)
+	hips.z += .064 * press
+	hips.x += feet.feet[lead_foot].lane * .055 * smoothstep(.59, .81, phase) * (1.0 - straighten)
 	rig.set_bone_pose_position(gait.hips, hips)
 	for bone in [gait.spine, gait.chest]:
 		rig.set_bone_pose_position(bone, gait.rest[bone])
 	var tilt := lerpf(.67 if high else .51, .13, straighten)
-	tilt += .47 * over_hands * smoothstep(.39, .60, phase)
+	tilt += .54 * over_hands * smoothstep(.39, .60, phase)
 	swimmer.turn(gait.hips, Basis(Vector3.RIGHT, .62 * tilt))
 	swimmer.turn(gait.spine, Basis(Vector3.RIGHT, .34 * tilt))
 	swimmer.turn(gait.chest, Basis(Vector3.RIGHT, .12 * press))
 	swimmer.turn(gait.head, Basis(Vector3.RIGHT, -.60 * tilt))
 	swimmer.blend_from_pose(gather)
+	balance_over_grip(swimmer, phase)
 	for i in swimmer.forward.arms.size():
 		var arm := swimmer.forward.arms[i]
 		var normal := palm_normals[i]
 		var along := heading.slide(normal).normalized()
-		var palm := palm_points[i] - along * .054 + normal * .036
 		var hand_reach := smoothstep(.015, .28, phase)
-		var release := 1.0 - smoothstep(.64 + i * .055, .88 + i * .055, phase)
-		var transfer := initial_wrists[i].lerp(palm, hand_reach)
+		var release := 1.0 - smoothstep(.70 + i * .045, .91 + i * .045, phase)
+		var transfer := initial_wrists[i].lerp(wrist_anchors[i], hand_reach)
 		transfer.y += .13 * sin(PI * hand_reach)
 		brace(swimmer.forward, arm, rig.to_local(transfer), rig.global_basis.inverse() * along,
 				rig.global_basis.inverse() * normal, 1.0 if i == 0 else -1.0,
-				smoothstep(0.0, .17, phase) * release)
+				smoothstep(0.0, .17, phase) * release, press)
 	for i in feet.feet.size():
 		var foot := feet.feet[i]
 		var normal := boot_normals[i]
@@ -236,9 +242,10 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 		var onto := smoothstep(.58, .79, phase) if i == lead_foot else smoothstep(.67, .93, phase)
 		var push := smoothstep(.10 + delay, .25 + delay, phase) * (1.0 - smoothstep(.26 + delay, .46 + delay, phase))
 		var target := initial_boots[i].origin.lerp(before, lift).lerp(planted, onto)
-		target -= (heading * .12 + Vector3.UP * .052) * push
+		target -= (heading * .156 + Vector3.UP * .065) * push
 		target.y += sin(PI * onto) * .17
-		var world_foot := initial_boots[i].basis.orthonormalized().slerp(sole, smoothstep(first, .88, phase))
+		var settle := .77 if i == lead_foot else .91
+		var world_foot := initial_boots[i].basis.orthonormalized().slerp(sole, smoothstep(first, settle, phase))
 		var ankle := rig.get_bone_global_pose(foot.ankle).origin
 		var blend := smoothstep(.0, .25, phase)
 		feet.solve(foot, ankle.lerp(rig.to_local(target), blend),
@@ -246,8 +253,31 @@ func pose(delta: float, swimmer: Swim, feet: Feet) -> void:
 				Vector3(foot.lane * .15, .32 * (1.0 - straighten), 1.0))
 
 
+func balance_over_grip(swimmer: Swim, phase: float) -> void:
+	var weight := smoothstep(.23, .32, phase) * (1.0 - smoothstep(.70, .87, phase))
+	if weight <= .001:
+		return
+	var rig := swimmer.rig
+	var hips := swimmer.gait.hips
+	# Yield at the hips before a straight arm pulls the palm away from the lip.
+	var adjustment := Vector3.ZERO
+	for i in swimmer.forward.arms.size():
+		var arm := swimmer.forward.arms[i]
+		var shoulder := rig.get_bone_global_pose(arm.upper).origin + adjustment
+		var offset := rig.to_local(wrist_anchors[i]) - shoulder
+		var distance := offset.length()
+		var max_reach := arm.length_upper + arm.length_lower - .035
+		var desired := clampf(distance, .162, max_reach)
+		if distance > .0001:
+			adjustment += offset * ((distance - desired) / distance)
+	var parent := rig.get_bone_parent(hips)
+	if parent >= 0:
+		adjustment = rig.get_bone_global_pose(parent).basis.inverse() * adjustment
+	rig.set_bone_pose_position(hips, rig.get_bone_pose_position(hips) + adjustment.limit_length(.125) * weight)
+
+
 func brace(stroke: Stroke, arm: Stroke.Arm, target: Vector3, ahead: Vector3, normal: Vector3,
-		side: float, weight: float) -> void:
+		side: float, weight: float, load_weight: float) -> void:
 	if weight < .001:
 		return
 	var rig := stroke.rig
@@ -260,10 +290,11 @@ func brace(stroke: Stroke, arm: Stroke.Arm, target: Vector3, ahead: Vector3, nor
 	var distance := clampf(reach.length(), .12, arm.length_upper + arm.length_lower - .013)
 	var along := (arm.length_upper ** 2 - arm.length_lower ** 2 + distance ** 2) / (2.0 * distance)
 	var height := sqrt(maxf(0.0, arm.length_upper ** 2 - along ** 2))
-	var elbow := axis * along + Vector3(side * .8, -.19, -.73).slide(axis).normalized() * height
+	var pole := Vector3(side * lerpf(.8, .62, load_weight), -.19 - .19 * load_weight, -.73)
+	var elbow := axis * along + pole.slide(axis).normalized() * height
 	var forearm := (axis * distance - elbow).normalized()
 	var hinge := elbow.normalized().cross(forearm).normalized()
-	var fingers := forearm.lerp(ahead, .8 * weight).normalized()
+	var fingers := forearm.lerp(ahead, weight).normalized()
 	var thumb := hinge.rotated(forearm, arm.neutral_pronation)
 	var palm_side := ahead.cross(normal).slide(fingers).normalized() * side
 	var thumb_side := thumb.slide(fingers).normalized()
