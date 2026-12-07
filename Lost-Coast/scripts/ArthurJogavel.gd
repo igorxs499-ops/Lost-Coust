@@ -589,6 +589,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			wet_run_pose, stride_scale, slope_weight)
 	response.pose(gait, self, model, attention, delta, moisture.hair_water())
 	if stand.active and grounded:
+		foot_support.set_precision(false, delta)
 		foot_support.update(delta, beach, gait.step_phase, 0., 0., false, true, true,
 				global_position.y, gait.stance_fraction, 0., 0.)
 		stand.pose(beach, delta)
@@ -609,6 +610,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	if is_low != was_low:
 		foot_support.reset()
 	was_low = is_low
+	# Salto e natação já esmaecem a pose capturada. Durante essas
+	# transições as sondas em terra ficam fora dos solvers existentes.
+	foot_support.set_precision(on_dry_ground and grounded and jump.state == JumpMotion.State.GROUND, delta)
 	if is_low:
 		foot_support.update_stealth(delta, beach, stealth.phase, stealth.locomotion,
 				grounded, low, stealth.contact_phases, stealth.STRIDE_SCALE * stride_scale,
