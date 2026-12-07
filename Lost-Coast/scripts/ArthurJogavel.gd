@@ -27,6 +27,11 @@ const Swim := preload("res://scripts/NatacaoArthur.gd")
 const Wading := preload("res://scripts/MarchaNaAgua.gd")
 const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
+const Breath := preload("res://scripts/FolegoArthur.gd")
+const WaterEffort := preload("res://scripts/EsforcoAquaticoArthur.gd")
+# Center of the lips and underside of the nose in Arthur's Head bind space.
+const MOUTH := Vector3(.004, .063, .109)
+const NOSE := Vector3(.005, .081, .116)
 
 @onready var model: Node3D = $Modelo
 @onready var animator: AnimationPlayer = $Modelo.find_child("AnimationPlayer", true, false)
@@ -39,6 +44,8 @@ var swimmer: Swim
 var wading: Wading
 var water_transition := WaterTransition.new()
 var water_ledge := WaterLedge.new()
+var breath := Breath.new()
+var water_effort := WaterEffort.new()
 var wet_exit_time := 0.0
 var exit_drop_interval := 0.0
 var last_water_support := 0.
@@ -69,6 +76,7 @@ func _ready() -> void:
 	gait = Gait.new(skeleton, animator)
 	foot_support = FootSupport.new(skeleton)
 	swimmer = Swim.new(gait, foot_support)
+	water_effort.setup(swimmer)
 	stealth = Furtividade.new(gait)
 	jump = JumpMotion.new(gait, self)
 	wading = Wading.new(gait, foot_support)
@@ -95,6 +103,7 @@ func setup(terrain: Beach, point: Vector2) -> void:
 func set_controlled(controlled: bool) -> void:
 	visible = controlled
 	if not controlled:
+		water_effort.restore(skeleton)
 		if swimmer.active:
 			exit_water()
 		swimmer.exit_age = -1.
@@ -200,8 +209,34 @@ func water_level(point: Vector2) -> float:
 
 
 func request_dive() -> void:
-	if swimmer.active and not water_ledge.active:
+	if swimmer.active and not water_ledge.active and breath.health > 0.0:
 		swimmer.dive.requested = true
+
+
+func update_breath(delta: float, swimming: bool, effort: float) -> void:
+	if ocean != null and (swimming or swimmer.exiting or global_position.y < Ocean.LEVEL + .45):
+		var face := skeleton.global_transform * skeleton.get_bone_global_pose(gait.head)
+		var mouth := face * MOUTH
+		var nose := face * NOSE
+		breath.update_airway(delta, mouth.y - water_level(Vector2(mouth.x, mouth.z)),
+				nose.y - water_level(Vector2(nose.x, nose.z)))
+	else:
+		breath.update_airway(delta, 1.0, 1.0)
+	breath.update(delta, swimming, effort)
+	if swimming:
+		if not water_ledge.active:
+			water_effort.pose(delta, swimmer, breath, true)
+	elif not swimmer.exiting and not crouching and not stand.active and jump.state == JumpMotion.State.GROUND:
+		water_effort.pose(delta, swimmer, breath, false)
+
+
+func recover_on_shore() -> void:
+	set_controlled(false)
+	global_position = spawn
+	reset_physics_interpolation()
+	resize_water_capsule(STANDING_HEIGHT)
+	breath.reset()
+	set_controlled(true)
 
 
 func dive_clearance(heading: Vector3, minimum: float) -> bool:
@@ -259,10 +294,19 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 
 
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
+	water_effort.restore(skeleton)
+	if breath.unconscious_time >= Breath.RESCUE_DELAY:
+		recover_on_shore()
+		return
+	var conscious := breath.health > 0.0
+	if not conscious:
+		direction = Vector3.ZERO
+		water_axis = 0.0
 	var pressed_water_lift := water_axis > .25 and not held_water_lift
 	held_water_lift = water_axis > .25
 	if water_ledge.active:
 		step_water_ledge(delta)
+		update_breath(delta, swimmer.active, .65)
 		return
 	var immersion := 0.0
 	var water_point := Vector2(global_position.x, global_position.z)
@@ -290,11 +334,12 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			water_transition.reset()
 			last_water_support = 0.
 		if swimmer.active:
-			if water_ledge.ready_to_probe(delta, direction, water_axis, swimmer) and water_ledge.begin(
+			if conscious and water_ledge.ready_to_probe(delta, direction, water_axis, swimmer) and water_ledge.begin(
 					self, direction, water_transition.mean_level, swimmer, foot_support,
 					(capsule.shape as CapsuleShape3D).radius, STANDING_HEIGHT):
 				wet_exit_time = water_ledge.duration
 				step_water_ledge(delta)
+				update_breath(delta, swimmer.active, .65)
 				return
 			if swimmer.entering:
 				resize_water_capsule(lerpf(Swim.CAPSULE_HEIGHT, STANDING_HEIGHT, swimmer.land_mix))
@@ -304,7 +349,11 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 					velocity.y = 1.27
 			var legacy_level := lerpf(Ocean.LEVEL, level, .42)
 			var wave_level := lerpf(legacy_level, water_transition.surface_level, swimmer.surface_response())
-			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT, water_transition.surface_speed, level)
+			if not conscious:
+				swimmer.dive.reset()
+				swimmer.draft += .45 * delta
+			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT,
+					water_transition.surface_speed, level, breath.power())
 			var horizontal_motion := get_real_velocity().slide(Vector3.UP)
 			if horizontal_motion.length_squared() > .025:
 				desired_yaw = atan2(horizontal_motion.x, horizontal_motion.z)
@@ -320,6 +369,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 				ocean.treading_ripple(Vector2(palm.x, palm.z), .52 * smoothstep(.45, 2.45, horizontal_motion.length()))
 			dive_effects(delta)
 			underwater_effects(delta)
+			var effort := maxf(direction.length(), absf(water_axis))
+			update_breath(delta, true, 1.0 if swimmer.dive.powered else effort)
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
@@ -522,6 +573,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if grounded:
 			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
 	previous_speed = speed
+	update_breath(delta, false, 0.0)
 
 
 func step_water_ledge(delta: float) -> void:

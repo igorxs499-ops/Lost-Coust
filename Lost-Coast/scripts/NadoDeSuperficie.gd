@@ -85,7 +85,7 @@ func reset() -> void:
 	surface_strokes.clear()
 
 
-func drive(delta: float, direction: Vector3, motion: Vector3, surface: float, yaw: float) -> Vector3:
+func drive(delta: float, direction: Vector3, motion: Vector3, surface: float, yaw: float, power := 1.0) -> Vector3:
 	if surface <= .001:
 		reset()
 		return motion
@@ -123,7 +123,7 @@ func drive(delta: float, direction: Vector3, motion: Vector3, surface: float, ya
 	var slowed := motion.move_toward(Vector3.ZERO, drag_force * delta)
 	var along := heading * slowed.dot(heading)
 	var lateral := (slowed - along) * exp(-lerpf(.15, 3.5, request) * delta)
-	return (along + lateral + heading * (5.75 * effort * push * delta)).limit_length(2.82)
+	return (along + lateral + heading * (5.75 * effort * push * power * delta)).limit_length(2.82)
 
 
 func pressure(stroke: float) -> float:

@@ -3,6 +3,7 @@ extends Node
 const CoastControl := preload("res://scripts/CoastControl.gd")
 const Arthur := preload("res://scripts/ArthurJogavel.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
+const WaterMeters := preload("res://scripts/MedidoresAquaticos.gd")
 
 const WALK_SPEED:= 13.0
 const LIFT_SPEED:= 7.0
@@ -28,6 +29,7 @@ var dive_camera_blend := 0.0
 var dive_camera_settling := false
 var swimming_controls := false
 var depth_label: Label
+var water_meters := WaterMeters.new()
 var actor: Arthur
 var grounded := false
 var first_person := false
@@ -59,6 +61,13 @@ func configure(view: Camera3D, terrain: Node3D, layer: Control, tap: Callable, c
 	layer.add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls.add_child(water_meters)
+	water_meters.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	water_meters.offset_left = -86.0
+	water_meters.offset_right = 86.0
+	water_meters.offset_top = -155.0
+	water_meters.offset_bottom = -88.0
+	water_meters.alignment = BoxContainer.ALIGNMENT_END
 
 	stick = Control.new()
 	controls.add_child(stick)
@@ -148,6 +157,7 @@ func set_active(enabled: bool, beach_start := false, play_as_arthur := false) ->
 	controls.visible = enabled
 	lift.visible = enabled and not grounded
 	ground_controls.visible = grounded
+	water_meters.hide()
 	set_process(enabled and not grounded)
 	set_physics_process(grounded)
 	_reset_input()
@@ -309,6 +319,7 @@ func _physics_process(delta: float) -> void:
 		lift_input += amount_held
 	actor.step(delta, yaw_basis * Vector3(output.x, 0.0, output.y),
 			0.0 if input_suspended else clampf(lift_input, -1., 1.))
+	water_meters.update(actor.breath, actor.swimmer.active)
 	if (actor.swimmer.active != swimming_controls or run_button.button_pressed != actor.running or crouch_button.button_pressed != actor.crouching
 			or crouch_button.disabled != stand_button_disabled()):
 		sync_ground_buttons()

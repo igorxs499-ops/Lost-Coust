@@ -238,7 +238,8 @@ func blend_entry_pose(delta: float) -> void:
 
 
 func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
-		water_level: float, floor_y: float, map_limit: float, wave_speed: float, local_surface: float) -> void:
+		water_level: float, floor_y: float, map_limit: float, wave_speed: float, local_surface: float,
+		power := 1.0) -> void:
 	var largest_draft := maxf(SURFACE_DRAFT, water_level - floor_y - .065)
 	var down := lift < -.22
 	var pressed := (down and not dive_button) or dive.requested
@@ -261,7 +262,7 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	elif near_surface and lift < 0.0 and (not dive.active or dive.cancelled):
 		lift = 0.0
 	else:
-		draft = clampf(draft - lift * VERTICAL_SPEED * delta, SURFACE_DRAFT, largest_draft)
+		draft = clampf(draft - lift * VERTICAL_SPEED * power * delta, SURFACE_DRAFT, largest_draft)
 	if dive.powered:
 		lift = 0.0
 	var floating := surface_response()
@@ -272,7 +273,7 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	var resting := direction.length_squared() < .012 and absf(lift) < .12 and not entering and return_age < 0.
 	idle.advance(delta, still * at_surface if resting else 0.)
 	var stroke_surface := at_surface * (1.0 - smoothstep(.10, .48, -lift)) if not entering and return_age < 0. else 0.
-	var propulsion := forward.drive(delta, direction, horizontal, stroke_surface, actor.model.rotation.y)
+	var propulsion := forward.drive(delta, direction, horizontal, stroke_surface, actor.model.rotation.y, power)
 	idle_waterline = lerpf(water_level, local_surface, .42)
 	var face_offset := rig.to_global(rig.get_bone_global_pose(gait.head).origin).y - actor.global_position.y + .105
 	var freeboard_draft := clampf(face_offset - .115, .69, .95)
@@ -294,7 +295,8 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		goal_y = lerpf(goal_y, surface_target - dive.immersion_target(), body_weight)
 	goal_y = lerpf(goal_y, maxf(goal_y, floor_y + .025), floating)
 	var error := goal_y - actor.global_position.y
-	var desired_vertical := clampf(error * 5.4, -VERTICAL_SPEED, VERTICAL_SPEED)
+	var vertical_limit := VERTICAL_SPEED * lerpf(.30, 1.0, power)
+	var desired_vertical := clampf(error * 5.4, -vertical_limit, vertical_limit)
 	if dive.powered:
 		desired_vertical -= .52 * dive.kick()
 	var directed := move_toward(actor.velocity.y, desired_vertical, 9.2 * delta)
@@ -306,11 +308,11 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	var swim_speed := SPEED
 	if entering:
 		swim_speed = lerpf(clampf(entry_speed, .48, SPEED), SPEED, smoothstep(0., .69, entry_age))
-	horizontal = horizontal.move_toward(direction * swim_speed, (5.4 if not direction.is_zero_approx() else 5.8) * delta)
+	horizontal = horizontal.move_toward(direction * swim_speed * power, (5.4 if not direction.is_zero_approx() else 5.8) * delta)
 	horizontal = horizontal.lerp(propulsion, stroke_surface)
 	if dive.powered:
 		var powered := smoothstep(.13, .42, dive.elapsed)
-		var surge := dive.heading * lerpf(.38, 1.53, dive.kick())
+		var surge := dive.heading * lerpf(.38, 1.53, dive.kick()) * power
 		var glide := momentum.move_toward(surge, (1.45 + 3.45 * dive.kick()) * delta)
 		horizontal = horizontal.lerp(glide, powered)
 	var vertical := lerpf(directed, buoyant, floating)
@@ -324,7 +326,7 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		var handoff := 1.0 - maxf(dive.weight, dive.arm_weight)
 		var swim_mix := maxf(depth_mix, submerged_body) * handoff * (1.0 - land_mix)
 		var motion := underwater.drive(delta, swim_mix, direction, lift, desired_vertical,
-				actor.velocity, actor.model.rotation.y)
+				actor.velocity, actor.model.rotation.y, power)
 		horizontal = horizontal.lerp(motion.slide(Vector3.UP), underwater.weight)
 		vertical = lerpf(vertical, motion.y, underwater.weight * smoothstep(.13, .60, actual_depth))
 	var current := actor.global_position

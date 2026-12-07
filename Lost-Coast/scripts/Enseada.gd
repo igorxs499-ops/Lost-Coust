@@ -32,6 +32,7 @@ var rain: GPUParticles3D
 var rain_streak: QuadMesh
 var streak_intensity := -1.0
 var rain_audio := AudioStreamPlayer.new()
+var water_audio := preload("res://scripts/AudioAquatico.gd").new()
 var runoff := RainRunoff.new()
 var lightning := CoastLightning.new()
 var season_button: Button
@@ -119,6 +120,8 @@ func _ready() -> void :
 	rain_audio.stream = RAIN_AUDIO.duplicate()
 	(rain_audio.stream as AudioStreamOggVorbis).loop = true
 	rain_audio.volume_db = -55.0
+	add_child(water_audio)
+	rain_audio.bus = water_audio.ambience_bus
 	add_child(rain_audio)
 	survivor = preload("res://camp/scenes/CharacterPreview.tscn").instantiate()
 	var point := Vector2(-3, Beach.shore_offset(-3) + 9)
@@ -141,6 +144,7 @@ func _ready() -> void :
 	day_cycle.register_water(runoff.surface_material)
 	lightning.name = "Raios"
 	add_child(lightning)
+	lightning.thunder.bus = water_audio.ambience_bus
 	if online_match:
 		start_online()
 	else:
@@ -667,6 +671,7 @@ func refresh_weather_effects(delta: float) -> void:
 	vegetation.wind_direction = weather.wind_direction
 	var active_camera := get_viewport().get_camera_3d()
 	update_underwater(delta, active_camera)
+	water_audio.update(delta, underwater_blend, arthur.breath, explorer.grounded)
 	var in_storm := weather.target == CoastWeather.Conditions.STORM and weather.precipitation > .87
 	var prior_flash := lightning.flash.light_energy
 	lightning.update_storm(delta, in_storm, active_camera)
@@ -674,9 +679,10 @@ func refresh_weather_effects(delta: float) -> void:
 		day_cycle.set_lightning_flash(lightning.flash.light_energy)
 	rain.emitting = weather.precipitation > .025 and underwater_blend < .12
 	rain_audio.volume_db = linear_to_db(maxf(.001, pow(weather.precipitation, 1.45) * .57)) - 6.0
-	if rain.emitting and not rain_audio.playing:
+	var rain_audible := weather.precipitation > .025
+	if rain_audible and not rain_audio.playing:
 		rain_audio.play()
-	elif not rain.emitting and rain_audio.playing:
+	elif not rain_audible and rain_audio.playing:
 		rain_audio.stop()
 	if not rain.emitting:
 		return
