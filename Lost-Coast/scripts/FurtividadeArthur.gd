@@ -40,7 +40,7 @@ func _init(controller: Gait) -> void:
 			walk.animation.get_meta("left_release"), walk.animation.get_meta("right_release"))
 	rise = gait.load_clip(Motion.get_animation("CrouchToStand"))
 
-func update(delta: float, amount: float, speed: float, distance: float, look: Vector2, grounded: bool) -> void:
+func update(delta: float, amount: float, speed: float, distance: float, look: Vector2, grounded: bool, slope_stride := 1.0) -> void:
 	var crouch_curve := smoothstep(.10, .95, amount)
 	posture_drop = .082 * crouch_curve
 	if amount <= 0.0:
@@ -60,7 +60,7 @@ func update(delta: float, amount: float, speed: float, distance: float, look: Ve
 		phase = .10
 	was_advancing = advancing
 	locomotion = move_toward(locomotion, smoothstep(.045, .58, speed), delta * 3.4)
-	phase = fposmod(phase + distance / stride * smoothstep(0., .65, locomotion), 1.0)
+	phase = fposmod(phase + distance / (stride * slope_stride) * smoothstep(0., .65, locomotion), 1.0)
 	idle_time = fmod(idle_time + delta, idle.length)
 	var idle_phase := idle_time / idle.length
 	rise_weight = move_toward(rise_weight, 0.0 if lowering else 1.0, 9.0 * delta)

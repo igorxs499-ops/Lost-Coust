@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Beach := preload("res://scripts/Beach.gd")
+const SlopeMotion := preload("res://scripts/TerrenoInclinadoArthur.gd")
 const WALK_SUPPORT := 0.61
 const CROUCH_SUPPORT := 0.68
 const SOLE_MARGIN := 0.004
@@ -153,12 +154,16 @@ func terrain_height(beach: Beach, point: Vector3) -> float:
 	return beach.surface(Vector2(point.x, point.z))
 
 
-func terrain_normal(beach: Beach, point: Vector3) -> Vector3:
+func terrain_normal(beach: Beach, point: Vector3, slope_weight := 0.0) -> Vector3:
 	const SAMPLE := 0.12
 	var x := terrain_height(beach, point + Vector3.RIGHT * SAMPLE) - terrain_height(beach, point - Vector3.RIGHT * SAMPLE)
 	var z := terrain_height(beach, point + Vector3.BACK * SAMPLE) - terrain_height(beach, point - Vector3.BACK * SAMPLE)
-	return Vector3(-clampf(x / (2.0 * SAMPLE), -0.55, 0.55), 1.0,
-			-clampf(z / (2.0 * SAMPLE), -0.55, 0.55)).normalized()
+	if slope_weight <= 0.0:
+		return Vector3(-clampf(x / (2.0 * SAMPLE), -.55, .55), 1.0,
+				-clampf(z / (2.0 * SAMPLE), -.55, .55)).normalized()
+	var grade := (Vector2(x, z) / (2.0 * SAMPLE)).limit_length(
+		lerpf(.55, tan(SlopeMotion.MAX_ANGLE), smoothstep(0.0, .65, slope_weight)))
+	return Vector3(-grade.x, 1.0, -grade.y).normalized()
 
 
 # The height field handles sand. Sample separate solid props at a lower rate
@@ -170,14 +175,14 @@ func contact_height(foot: Foot, beach: Beach, point: Vector3) -> float:
 	var d := point-foot.plane_origin
 	return maxf(sand,foot.plane_origin.y-(d.x*foot.plane_normal.x+d.z*foot.plane_normal.z)/foot.plane_normal.y)
 
-func sample_prop(foot: Foot, beach: Beach, point: Vector3, delta: float) -> void:
+func sample_prop(foot: Foot, beach: Beach, point: Vector3, delta: float, slope_weight := 0.0) -> void:
 	foot.sample_due -= delta
 	if foot.sample_due > 0.: return
 	foot.sample_due = .075
 	query.from = point+Vector3.UP*.21
 	query.to = point-Vector3.UP*.42
 	var hit := skeleton.get_world_3d().direct_space_state.intersect_ray(query)
-	foot.on_prop = not hit.is_empty() and (hit.normal as Vector3).y>.72
+	foot.on_prop = not hit.is_empty() and (hit.normal as Vector3).y > lerpf(.72, SlopeMotion.MIN_FLOOR_Y, slope_weight)
 	if foot.on_prop:
 		foot.plane_origin = hit.position
 		foot.plane_normal = hit.normal
@@ -191,7 +196,8 @@ func supported_height(foot: Foot, beach: Beach, origin: Vector3, heel: Vector3, 
 
 
 func update(delta: float, beach: Beach, phase: float, crouch: float, movement: float,
-		run_mix: float, grounded: bool, settle: bool, body_height: float, stance_fraction: float, fast: float, captured_run: float = 0.0) -> void:
+		run_mix: float, grounded: bool, settle: bool, body_height: float, stance_fraction: float, fast: float, captured_run := 0.0,
+		slope_stride := 1.0, slope_weight := 0.0) -> void:
 	if not grounded:
 		reset()
 		return
@@ -200,29 +206,42 @@ func update(delta: float, beach: Beach, phase: float, crouch: float, movement: f
 	var yaw := world.basis.get_euler().y
 	var stance_end := lerpf(stance_fraction,CROUCH_SUPPORT,crouch)
 	var influence := 1.0 - 0.48*smoothstep(0.28, 0.90, run_mix)
+	influence = lerpf(influence, 1.0, slope_weight)
+	var preserve_run_flight := captured_run > .995 and slope_weight <= .002
 	for index in feet.size():
 		var foot := feet[index]
 		var local_phase := fposmod(phase + float(index) * 0.5, 1.0)
 		var other := feet[1 - index]
 		var can_replant := other.planted and other.weight > .72 and other.recovery <= 0.
 		prepare(foot, delta, beach, world, yaw, local_phase, stance_end, movement, settle,
-				body_height, influence, can_replant, fast, captured_run, crouch)
+				body_height, influence, can_replant, fast, captured_run, crouch, slope_stride, slope_weight)
 
+	var ground_blend := smoothstep(0.0, .25, slope_weight)
+	var adjust := smoothstep(0.0, .55, slope_weight)
+	var max_drop := MAX_DROP + .17 * adjust
 	var expected_drop := -0.10
-	var max_drop_for_bend := MAX_DROP
+	var max_drop_for_bend := max_drop
 	for foot in feet:
 		if captured_run > .995 and not foot.planted:
 			continue
 		var hip := world * skeleton.get_bone_global_pose(foot.thigh).origin
 		var target_delta := hip - foot.target
-		var reach := foot.thigh_length + foot.shin_length - REACH_MARGIN
-		var vertical := sqrt(maxf(0.01, reach * reach - Vector2(target_delta.x, target_delta.z).length_squared()))
-		expected_drop = maxf(expected_drop, (target_delta.y - vertical) * influence)
-		var limit := lerpf(lerpf(58.0,98.0,run_mix), 124.0, crouch)
+		var reserve := lerpf(REACH_MARGIN, REACH_MARGIN + .020 * captured_run, adjust)
+		var reach := foot.thigh_length + foot.shin_length - reserve
+		var distance_xz := Vector2(target_delta.x, target_delta.z).length_squared()
+		var vertical := sqrt(maxf(0.01, reach * reach - distance_xz))
+		var loaded := smoothstep(0., .84, foot.weight) if foot.planted else 0.0
+		var reach_weight := lerpf(influence, loaded, ground_blend)
+		expected_drop = maxf(expected_drop, (target_delta.y - vertical) * reach_weight)
+		var original_limit := lerpf(lerpf(58.0,98.0,run_mix), 124.0, crouch)
+		var limit := lerpf(original_limit, maxf(105.0, original_limit), adjust)
 		var shortest := foot.thigh_length ** 2 + foot.shin_length ** 2 + 2.0 * foot.thigh_length * foot.shin_length * cos(deg_to_rad(limit))
-		var min_vertical := sqrt(maxf(0.0, shortest - Vector2(target_delta.x, target_delta.z).length_squared()))
-		max_drop_for_bend = minf(max_drop_for_bend, target_delta.y - min_vertical)
-	expected_drop = clampf(minf(maxf(expected_drop, 0.0), max_drop_for_bend), -0.10, MAX_DROP)
+		var min_vertical := sqrt(maxf(0.0, shortest - distance_xz))
+		var bend_limit := target_delta.y - min_vertical
+		if not foot.planted and ground_blend > 0.0:
+			bend_limit = lerpf(bend_limit, max_drop, ground_blend)
+		max_drop_for_bend = minf(max_drop_for_bend, bend_limit)
+	expected_drop = clampf(minf(maxf(expected_drop, 0.0), max_drop_for_bend), -.10, max_drop)
 	# Apply the drop in the same tick as the foot crosses an uphill edge.
 	drop = maxf(expected_drop, move_toward(drop, expected_drop, 0.55 * delta))
 	var parent := skeleton.get_bone_parent(hips)
@@ -231,17 +250,23 @@ func update(delta: float, beach: Beach, phase: float, crouch: float, movement: f
 	skeleton.set_bone_pose_position(hips, skeleton.get_bone_pose_position(hips) + correction)
 
 	for foot in feet:
-		if captured_run > .995 and not foot.planted:
+		if preserve_run_flight and not foot.planted:
 			continue
 		solve(foot, inverse * foot.target, inverse.basis * foot.orientation, maxf(captured_run,crouch))
 
 
 func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: float,
 		phase: float, stance_end: float, movement: float, settle: bool,
-		body_height: float, influence: float, can_replant: bool, fast: float, captured_run: float, crouch_weight: float) -> void:
+		body_height: float, influence: float, can_replant: bool, fast: float, captured_run: float,
+		crouch_weight: float, slope_stride: float, slope_weight: float) -> void:
 	var ankle := world * skeleton.get_bone_global_pose(foot.ankle)
-	sample_prop(foot,beach,ankle.origin,delta)
 	var toe := world * skeleton.get_bone_global_pose(foot.toe)
+	if slope_stride < 1.0:
+		var hip := world * skeleton.get_bone_global_pose(foot.thigh).origin
+		var shortening := world.basis.z * (hip - ankle.origin).dot(world.basis.z) * (1.0 - slope_stride)
+		ankle.origin += shortening
+		toe.origin += shortening
+	sample_prop(foot, beach, ankle.origin, delta, slope_weight)
 	var heel := ankle.basis * foot.heel_local
 	var tip := toe * foot.tip_local - ankle.origin
 	var flat := Basis(Vector3.UP, yaw)
@@ -272,7 +297,7 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 		foot.anchor = world * lane_point
 		foot.anchor.y = terrain_height(beach, datum)
 		foot.anchor_yaw = yaw
-		foot.normal = foot.plane_normal if foot.on_prop else terrain_normal(beach, datum)
+		foot.normal = foot.plane_normal if foot.on_prop else terrain_normal(beach, datum, slope_weight)
 		foot.planted = true
 	elif not wants_support:
 		foot.planted = false
@@ -413,7 +438,8 @@ func solve(foot: Foot, target: Vector3, orientation: Basis, captured_run: float,
 
 
 func update_stealth(delta: float, beach: Beach, phase: float, movement: float,
-		grounded: bool, stance: float, contacts: Vector3, stride_scale: float, posture_drop: float, deep_rest: float, entering: bool) -> void:
+		grounded: bool, stance: float, contacts: Vector3, stride_scale: float, posture_drop: float,
+		deep_rest: float, entering: bool, slope_weight := 0.0) -> void:
 	if not grounded:
 		reset()
 		return
@@ -451,7 +477,7 @@ func update_stealth(delta: float, beach: Beach, phase: float, movement: float,
 			# Give the shin room to fold without splaying when the boot lands uphill.
 			var rise := terrain_height(beach, prop_point) - world.origin.y
 			prop_point += world.basis.z * (.024 * smoothstep(.07, .20, rise))
-		sample_prop(foot, beach, point.lerp(prop_point, deep_rest), delta)
+		sample_prop(foot, beach, point.lerp(prop_point, deep_rest), delta, slope_weight)
 		var stale := absf(angle_difference(foot.anchor_yaw, yaw)) > .60
 		var lateral := (inverse * foot.anchor).x * foot.lane
 		if foot.planted and (stale or lateral < .022):
@@ -462,7 +488,7 @@ func update_stealth(delta: float, beach: Beach, phase: float, movement: float,
 		if wants_support and not foot.planted:
 			foot.anchor = point
 			foot.anchor_yaw = yaw
-			foot.normal = foot.plane_normal if foot.on_prop else terrain_normal(beach, point)
+			foot.normal = foot.plane_normal if foot.on_prop else terrain_normal(beach, point, slope_weight)
 		foot.planted = wants_support
 		foot.weight = move_toward(foot.weight, float(wants_support), delta / (.047 if wants_support else .067))
 		var support := smoothstep(0.0, 1.0, foot.weight) * smoothstep(0.0, .20, stance)

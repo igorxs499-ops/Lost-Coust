@@ -29,6 +29,8 @@ const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
 const Breath := preload("res://scripts/FolegoArthur.gd")
 const WaterEffort := preload("res://scripts/EsforcoAquaticoArthur.gd")
+const SlopeMotion := preload("res://scripts/TerrenoInclinadoArthur.gd")
+const ORIGINAL_FLOOR_ANGLE := deg_to_rad(45.0)
 const BodyMoisture := preload("res://scripts/UmidadeArthur.gd")
 # Center of the lips and underside of the nose in Arthur's Head bind space.
 const MOUTH := Vector3(.004, .063, .109)
@@ -48,6 +50,7 @@ var water_ledge := WaterLedge.new()
 var breath := Breath.new()
 var water_effort := WaterEffort.new()
 var moisture := BodyMoisture.new()
+var slopes := SlopeMotion.new()
 var passive_float_time := 0.0
 var wet_exit_time := 0.0
 var exit_drop_interval := 0.0
@@ -87,6 +90,7 @@ func _ready() -> void:
 	response = Response.new(skeleton)
 	attention.configure(self)
 	foot_support.query.exclude = [get_rid()]
+	slopes.setup(self)
 	stealth.hands.query.exclude = [get_rid()]
 	for child: Node in model.find_children("*", "MeshInstance3D", true, false):
 		model_meshes.append(child as MeshInstance3D)
@@ -130,6 +134,7 @@ func set_controlled(controlled: bool) -> void:
 		velocity = Vector3.ZERO
 		pace = 0
 		traction = Vector3.ZERO
+		slopes.reset()
 		yaw_rate = 0.0
 		response.sampled = false
 		walking = false
@@ -282,6 +287,8 @@ func dive_clearance(heading: Vector3, minimum: float) -> bool:
 
 
 func enter_water(submersion: float, from_stance := false) -> void:
+	floor_max_angle = ORIGINAL_FLOOR_ANGLE
+	slopes.reset()
 	swimmer.begin(submersion, from_stance, velocity.slide(Vector3.UP).length())
 	wading.reset()
 	jump.reset()
@@ -327,6 +334,7 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	if breath.health <= 0.0:
+		floor_max_angle = ORIGINAL_FLOOR_ANGLE
 		# Capture the last visible pose with its effort layer before relaxing it.
 		water_effort.applied = false
 		step_unconscious(delta)
@@ -426,7 +434,17 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		pace_limit = minf(pace_limit, lerpf(.70, WALK_SPEED, swimmer.land_mix))
 		if not swimmer.ledge_boots.is_empty():
 			pace_limit *= smoothstep(.13, .46, swimmer.exit_age)
-	var desired := Vector3.ZERO if stand.active else direction * pace_limit
+	var on_dry_ground := not leaving_water and immersion <= Wading.MIN_WET and (
+			wading.depth <= Wading.MIN_WET and wading.weight <= .002) and (
+			jump.state == JumpMotion.State.GROUND and not jump.requested)
+	var slope_locomotion := on_dry_ground and not stand.active and (stance <= .001 or stance >= .99)
+	floor_max_angle = SlopeMotion.MAX_ANGLE if on_dry_ground else ORIGINAL_FLOOR_ANGLE
+	if slope_locomotion:
+		slopes.sample(self, direction, delta)
+		pace_limit *= slopes.speed_scale
+	else:
+		slopes.reset()
+	var desired := Vector3.ZERO if stand.active else slopes.constrain(direction * pace_limit)
 	var from := global_position
 	var destination := global_position + desired * delta
 	var sample := Vector2(destination.x, destination.z)
@@ -439,6 +457,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var reversing := not desired.is_zero_approx() and horizontal.length() > .26 and horizontal.normalized().dot(desired.normalized()) < -.3
 	var accel := DECELERATION if desired.is_zero_approx() or reversing else ACCELERATION
 	var difference := desired-horizontal
+	accel *= slopes.acceleration_scale(desired.length_squared() < horizontal.length_squared() or reversing)
 	accel *= lerpf(1.0,1.25,smoothstep(3.0, 6.5,horizontal.length()))
 	if can_wade and not reversing and not desired.is_zero_approx() and desired.length_squared() > horizontal.length_squared():
 		accel *= wading.traction_scale()
@@ -474,6 +493,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		horizontal = wading.resistance(horizontal, desired, ocean.wading_current(water_point), delta)
 	elif jump.take != null and jump.water_load > 0.:
 		horizontal *= exp(-1.46 * jump.water_load * smoothstep(.025, .72, immersion) * delta)
+	if slope_locomotion:
+		horizontal = slopes.constrain(horizontal)
+		traction = slopes.constrain(traction)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	velocity.y = 0.0 if grounded_before else velocity.y - GRAVITY * delta
@@ -513,6 +535,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		yaw_rate = 0.0
 		response.sampled = false
 		gait.update(delta, 0., 0., low, 0., 0.)
+		slopes.reset()
 		wading.reset()
 		foot_support.reset()
 		move_begun = false
@@ -543,8 +566,13 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	move_begun = not desired.is_zero_approx() or speed > .17
 	attention.update(self,model,speed,delta)
 	response.measure(self,model,speed,attention,delta)
-	gait.repose.exertion = response.effort
 	var grounded := is_on_floor()
+	var slope_pose := slope_locomotion and grounded and jump.state == JumpMotion.State.GROUND and speed > .025
+	var slope_blend := smoothstep(.12, .55, stealth.locomotion) if stance > 0.0 else 1.0
+	var slope_weight := slopes.weight * slope_blend if slope_pose else 0.0
+	var stride_scale := lerpf(1.0, slopes.stride_scale, slope_blend) if slope_pose else 1.0
+	var climbing_effort := .34 * slopes.uphill * smoothstep(.06, .34, speed) if slope_pose else 0.0
+	gait.repose.exertion = minf(1.0, response.effort + climbing_effort)
 	var wet_steps := can_wade and grounded and jump.state == JumpMotion.State.GROUND
 	var shared_cycle := false
 	if wet_steps:
@@ -557,7 +585,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var gait_travel := travel * step_rate if grounded and not shared_cycle else 0.
 	var wet_run_pose := wading.run_blend * smoothstep(Wading.MIN_WET, .14, wading.depth) if wet_steps else 0.0
 	gait.update(delta, gait_travel, speed if grounded else 0.,
-			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer, wet_run_pose)
+			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer,
+			wet_run_pose, stride_scale, slope_weight)
 	response.pose(gait, self, model, attention, delta, moisture.hair_water())
 	if stand.active and grounded:
 		foot_support.update(delta, beach, gait.step_phase, 0., 0., false, true, true,
@@ -572,14 +601,18 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		stand.active = false
 		crouching = true
 		foot_support.reset()
-	stealth.update(delta, stance, speed if grounded else 0., travel if grounded else 0., attention.look, grounded)
+	stealth.update(delta, stance, speed if grounded else 0., travel if grounded else 0.,
+			attention.look, grounded, stride_scale)
 	var is_low := stance > 0.0
+	if slope_pose:
+		slopes.pose(gait, model, low, speed, stealth.phase if is_low else gait.step_phase, slope_blend)
 	if is_low != was_low:
 		foot_support.reset()
 	was_low = is_low
 	if is_low:
 		foot_support.update_stealth(delta, beach, stealth.phase, stealth.locomotion,
-				grounded, low, stealth.contact_phases, stealth.STRIDE_SCALE, stealth.posture_drop, stealth.support_weight, stealth.lowering)
+				grounded, low, stealth.contact_phases, stealth.STRIDE_SCALE * stride_scale,
+				stealth.posture_drop, stealth.support_weight, stealth.lowering, slope_weight)
 		if stealth.support_weight > .001:
 			stealth.hands.rest_contacts(smoothstep(.12, 1.0, stealth.support_weight), beach)
 	elif jump.state == JumpMotion.State.GROUND or jump.uses_gait_support():
@@ -587,7 +620,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			wading.share_ground_contacts(beach)
 		var run_support := lerpf(gait.running, gait.run_weight, gait.transition_weight)
 		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, run_support,
-				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight, gait.run_weight)
+				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight,
+				gait.run_weight, stride_scale, slope_weight)
 	if shared_cycle:
 		wading.pose(delta, actual, beach, ocean)
 	if leaving_water:
