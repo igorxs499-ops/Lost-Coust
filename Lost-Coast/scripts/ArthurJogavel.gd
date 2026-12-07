@@ -720,7 +720,7 @@ func step_vault(delta: float, direction: Vector3) -> void:
 		var exit := vault.plan.exit_speed
 		velocity = vault.plan.heading * exit
 		velocity.y = -.18
-		gait.step_phase = .08 + (.50 if vault.plan.lead == 1 else 0.0)
+		gait.step_phase = .08 + (.50 if vault.plan.landing_lead == 1 else 0.0)
 		previous_speed = exit
 		move_begun = exit > .12
 		vault.finish_pose()

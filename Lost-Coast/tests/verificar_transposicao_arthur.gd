@@ -10,6 +10,7 @@ func run() -> void:
 	await traverse(Plan.Style.ONE_HAND, .48, 1)
 	await traverse(Plan.Style.TWO_HANDS, .73, 2)
 	await traverse(Plan.Style.RUNNING, .41, 1)
+	await traverse(Plan.Style.RUNNING, .21, 0)
 
 	for obstacle: Vector3 in [Vector3(.9, 1.10, .44), Vector3(.95, .61, 1.20), Vector3(.28, .71, .44)]:
 		await prepare()
@@ -90,6 +91,11 @@ func traverse(style: Plan.Style, height: float, contacts: int) -> void:
 	var max_driven_step := 0.0
 	var min_forward_step := INF
 	var sole_penetration := 0.0
+	var shin_penetration := 0.0
+	var support_ticks := 0
+	var toe_off_ticks := 0
+	var touchdowns := PackedFloat32Array([2.0, 2.0])
+	var push_toe := actor.vault.push_toe
 	for tick in 100:
 		if not actor.vault.active:
 			break
@@ -102,26 +108,47 @@ func traverse(style: Plan.Style, height: float, contacts: int) -> void:
 				wrist_error = maxf(wrist_error, point.distance_to(actor.vault.wrist_anchors[index]))
 				hands_down += 1
 			var foot := actor.foot_support.feet[index]
-			var tip := actor.skeleton.get_bone_global_pose(foot.toe) * foot.tip_local
-			var heel := actor.skeleton.get_bone_global_pose(foot.ankle) * foot.heel_local
-			for p: Vector3 in [actor.skeleton.to_global(tip), actor.skeleton.to_global(heel)]:
-				if absf(p.x) < dimensions.x * .5 and p.z > face and p.z < face + dimensions.z:
-					sole_penetration = maxf(sole_penetration, LEVEL + height - p.y)
+			var ankle := actor.skeleton.get_bone_global_pose(foot.ankle)
+			var shin := actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(foot.shin).origin)
+			var toe := actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(foot.toe) * foot.tip_local)
+			var heel := actor.skeleton.to_global(ankle * foot.heel_local)
+			var top_y := LEVEL + height
+			for p: Vector3 in [toe, heel]:
+				if on_box(p, face, dimensions):
+					sole_penetration = maxf(sole_penetration, top_y - p.y)
+			for fraction: float in [.05, .25, .50, .75]:
+				var point := shin.lerp(actor.skeleton.to_global(ankle.origin), fraction)
+				if on_box(point, face + .02, dimensions - Vector3(.04, 0.0, .04)):
+					shin_penetration = maxf(shin_penetration, top_y - point.y)
+			if index == plan.lead and on_box(toe, face, dimensions) and on_box(heel, face, dimensions):
+				if absf(toe.y - top_y) < .025 and absf(heel.y - top_y) < .025:
+					support_ticks += 1
+			if index == 1 - plan.lead and actor.vault.phase < .29 and toe.distance_to(push_toe) < .023:
+				toe_off_ticks += 1
+			if minf(toe.z, heel.z) > face + dimensions.z and minf(toe.y, heel.y) < LEVEL + .025:
+				touchdowns[index] = minf(touchdowns[index], actor.vault.phase)
 		most_hands = maxi(most_hands, hands_down)
 		stable_frames += int(hands_down == contacts)
 		await tick_actor(Vector3.BACK if running else Vector3.ZERO)
 		max_driven_step = maxf(max_driven_step, before.distance_to(actor.position))
 		min_forward_step = minf(min_forward_step, actor.position.z - before.z)
 	check(started and not actor.vault.active and actor.position.z >= face + dimensions.z + .2
-		and max_driven_step < .12 and sole_penetration < .02,
-		label + " ultrapassa e aterrissa com deslocamento contínuo e folga nas solas")
+		and max_driven_step < .12 and sole_penetration < .02 and shin_penetration < .02,
+		label + " ultrapassa e aterrissa com deslocamento contínuo e folga nas pernas")
+	check(touchdowns[plan.landing_lead] < touchdowns[1 - plan.landing_lead] and touchdowns[1 - plan.landing_lead] < 1.0,
+		label + " recebe o peso em uma perna e completa o segundo contato")
 	check(most_hands == contacts and stable_frames >= 5 and wrist_error < .03,
 		label + " mantém a quantidade e a precisão dos apoios")
-	if style == Plan.Style.LOW_STEP:
-		check(plan.top_step.is_finite(), "passo baixo encontra apoio para a sola inteira")
+	if style == Plan.Style.LOW_STEP or style == Plan.Style.ONE_HAND:
+		check(plan.top_step.is_finite() and support_ticks >= 6, label + " fixa o pé no tampo sob carga")
+	check(toe_off_ticks >= (4 if running else 8), label + " mantém a ponta do pé de impulso apoiada")
 	if running:
 		check(actor.velocity.z > 3.0 and min_forward_step > 0.0, "corrida conserva impulso até a saída")
 	await clear_stage()
+
+
+func on_box(point: Vector3, face: float, size: Vector3) -> bool:
+	return absf(point.x) < size.x * .5 and point.z > face and point.z < face + size.z
 
 
 func prepare() -> void:

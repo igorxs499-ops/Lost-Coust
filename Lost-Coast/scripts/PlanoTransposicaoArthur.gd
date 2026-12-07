@@ -22,6 +22,8 @@ var obstacle_id := RID()
 var obstacle_height := 0.0
 var top := 0.0
 var width := 0.0
+var left_extent := 0.0
+var right_extent := 0.0
 var depth := 0.0
 var front_distance := 0.0
 var landing_normal := Vector3.UP
@@ -32,6 +34,7 @@ var boot_normals := PackedVector3Array()
 var top_step := Vector3.INF
 var top_step_normal := Vector3.UP
 var lead := 0
+var landing_lead := 0
 var support_hand := -1
 var pace := 0.0
 var duration := 1.0
@@ -77,6 +80,7 @@ func build(actor: CharacterBody3D, ocean: Ocean, desired: Vector3, speed: float,
 	if not find_palms(space):
 		return false
 	find_top_step(space)
+	landing_lead = 1 - lead if top_step.is_finite() else lead
 	if not find_landing(space, ocean):
 		return false
 	set_timing(stamina)
@@ -149,7 +153,9 @@ func measure_obstacle(space: PhysicsDirectSpaceState3D, speed: float) -> bool:
 	if depth > MAX_DEPTH or obstacle_height > MAX_RISE:
 		return false
 	var cross_section := front + heading * minf(.20, depth * .5)
-	width = side_extent(space, cross_section, 1.0) + side_extent(space, cross_section, -1.0)
+	right_extent = side_extent(space, cross_section, 1.0)
+	left_extent = side_extent(space, cross_section, -1.0)
+	width = right_extent + left_extent
 	return width >= .15
 
 
@@ -196,9 +202,10 @@ func find_palms(space: PhysicsDirectSpaceState3D) -> bool:
 
 func find_top_step(space: PhysicsDirectSpaceState3D) -> void:
 	top_step = Vector3.INF
-	if style != Style.LOW_STEP or depth < .36:
+	if (style != Style.LOW_STEP and style != Style.ONE_HAND) or depth < .36:
 		return
-	var candidate := front + heading * (depth * .51) + across * (.11 if lead == 0 else -.11)
+	var step_foot := lead if style == Style.LOW_STEP else 1 - support_hand
+	var candidate := front + heading * (depth * .51) + across * (.148 if step_foot == 0 else -.148)
 	var hit := surface(space, candidate)
 	if not is_obstacle_top(hit):
 		return
@@ -206,12 +213,13 @@ func find_top_step(space: PhysicsDirectSpaceState3D) -> void:
 		var sole_end := surface(space, candidate + heading * offset)
 		if not is_obstacle_top(sole_end) or absf((sole_end.position as Vector3).y - (hit.position as Vector3).y) > .085:
 			return
+	lead = step_foot
 	top_step = hit.position
 	top_step_normal = hit.normal
 
 
 func find_landing(space: PhysicsDirectSpaceState3D, ocean: Ocean) -> bool:
-	var run_out := .29 if style == Style.RUNNING else .16
+	var run_out := .32 if style == Style.RUNNING else .16
 	landing = front + heading * (depth + radius + run_out)
 	var ground := surface(space, landing)
 	if not is_landing(ground, ocean):
@@ -231,7 +239,7 @@ func find_landing(space: PhysicsDirectSpaceState3D, ocean: Ocean) -> bool:
 	boot_normals.clear()
 	for index in 2:
 		var lane := .132 if index == 0 else -.132
-		var stagger := .10 if index == lead else -.062
+		var stagger := .14 if index == landing_lead else -.082
 		var spot := landing + across * lane + heading * stagger
 		var ankle := surface(space, spot)
 		if not matches_landing(ankle, ground_height, ocean):
@@ -244,6 +252,13 @@ func find_landing(space: PhysicsDirectSpaceState3D, ocean: Ocean) -> bool:
 		boot_normals.append(ankle.normal)
 	landing.y = highest + .026
 	return true
+
+
+func takeoff_surface(actor: CharacterBody3D, ocean: Ocean, toe: Vector3) -> Dictionary:
+	var hit := surface(actor.get_world_3d().direct_space_state, toe)
+	if not matches_landing(hit, start.y, ocean) or (toe - front).dot(heading) >= -.085:
+		return {}
+	return hit
 
 
 func matches_landing(hit: Dictionary, ground_height: float, ocean: Ocean) -> bool:
@@ -292,7 +307,7 @@ func set_timing(stamina: float) -> void:
 			duration = clampf(distance / maxf(2.2, pace * .88) + .19, .59, .87)
 			raise_until = clampf(traverse_start / distance * .94, .20, .33)
 	duration *= lerpf(1.14, 1.0, stamina)
-	lower_from = .79 if running else .77
+	lower_from = .75 if running else .76
 	exit_speed = minf(pace * .79, 4.3) if running else minf(pace * .58, 1.33)
 
 
@@ -311,8 +326,14 @@ func position_at(phase: float) -> Vector3:
 	else:
 		x = hermite(traverse_end, distance, join_b, minf(exit_speed * duration, last * 1.65), lower_from, 1.0, t)
 	var point := start + heading * x
-	point.y = lerpf(start.y, cruise_height, smoothstep(0.0, raise_until, t))
+	var jump_start := lerpf(.105, .068, smoothstep(.38, .63, obstacle_height)) if style == Style.RUNNING else 0.0
+	point.y = lerpf(start.y, cruise_height, smoothstep(jump_start, raise_until, t))
 	point.y = lerpf(point.y, landing.y, smoothstep(lower_from, 1.0, t))
+	# Ponto mais alto depois da impulsão, antes de o pé de recepção se estender.
+	var flight := smoothstep(raise_until * .50, raise_until + .13, t)
+	flight *= 1.0 - smoothstep(raise_until + .13, lower_from + .06, t)
+	var rise := .016 if top_step.is_finite() else (.061 if style == Style.RUNNING else .035)
+	point.y += flight * rise
 	return point
 
 
