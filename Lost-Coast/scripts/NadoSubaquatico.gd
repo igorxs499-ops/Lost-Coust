@@ -53,7 +53,7 @@ func reset() -> void:
 
 
 func drive(delta: float, blend: float, planar: Vector3, lift: float, depth_velocity: float,
-		velocity: Vector3, yaw: float) -> Vector3:
+		velocity: Vector3, yaw: float, power := 1.0) -> Vector3:
 	if weight <= .001:
 		if blend <= .001:
 			return velocity
@@ -88,7 +88,7 @@ func drive(delta: float, blend: float, planar: Vector3, lift: float, depth_veloc
 	var aligned := lerpf(.45 + .55 * maxf(0.0, cos(yaw_error)), 1.0, absf(demand.y))
 	var press := arm_pressure(phase)
 	var kick := sin(TAU * phase * 2.0)
-	var thrust := (2.55 + 3.45 * press + 1.2 * kick * kick) * effort * aligned
+	var thrust := (2.55 + 3.45 * press + 1.2 * kick * kick) * effort * aligned * power
 	var result := velocity * exp(-drag * delta) + demand * thrust * delta
 	var hold := 1.0 - smoothstep(.06, .58, absf(depth_input))
 	result.y += ((depth_velocity - velocity.y) * 3.1 * hold + .20 * absf(depth_input)) * delta
