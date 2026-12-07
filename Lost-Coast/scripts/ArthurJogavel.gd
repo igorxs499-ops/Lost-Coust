@@ -29,6 +29,7 @@ const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
 const Breath := preload("res://scripts/FolegoArthur.gd")
 const WaterEffort := preload("res://scripts/EsforcoAquaticoArthur.gd")
+const GroundBalance := preload("res://scripts/EquilibrioArthur.gd")
 const SlopeMotion := preload("res://scripts/TerrenoInclinadoArthur.gd")
 const ORIGINAL_FLOOR_ANGLE := deg_to_rad(45.0)
 const BodyMoisture := preload("res://scripts/UmidadeArthur.gd")
@@ -51,6 +52,7 @@ var breath := Breath.new()
 var water_effort := WaterEffort.new()
 var moisture := BodyMoisture.new()
 var slopes := SlopeMotion.new()
+var ground_balance := GroundBalance.new()
 var passive_float_time := 0.0
 var wet_exit_time := 0.0
 var exit_drop_interval := 0.0
@@ -91,6 +93,7 @@ func _ready() -> void:
 	attention.configure(self)
 	foot_support.query.exclude = [get_rid()]
 	slopes.setup(self)
+	ground_balance.setup(self, skeleton)
 	stealth.hands.query.exclude = [get_rid()]
 	for child: Node in model.find_children("*", "MeshInstance3D", true, false):
 		model_meshes.append(child as MeshInstance3D)
@@ -135,6 +138,7 @@ func set_controlled(controlled: bool) -> void:
 		pace = 0
 		traction = Vector3.ZERO
 		slopes.reset()
+		ground_balance.reset()
 		yaw_rate = 0.0
 		response.sampled = false
 		walking = false
@@ -289,6 +293,7 @@ func dive_clearance(heading: Vector3, minimum: float) -> bool:
 func enter_water(submersion: float, from_stance := false) -> void:
 	floor_max_angle = ORIGINAL_FLOOR_ANGLE
 	slopes.reset()
+	ground_balance.reset()
 	swimmer.begin(submersion, from_stance, velocity.slide(Vector3.UP).length())
 	wading.reset()
 	jump.reset()
@@ -334,6 +339,7 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	if breath.health <= 0.0:
+		ground_balance.reset()
 		floor_max_angle = ORIGINAL_FLOOR_ANGLE
 		# Capture the last visible pose with its effort layer before relaxing it.
 		water_effort.applied = false
@@ -444,7 +450,13 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		pace_limit *= slopes.speed_scale
 	else:
 		slopes.reset()
+	var balance_allowed := on_dry_ground and upright
+	ground_balance.advance(delta, balance_allowed, global_position)
 	var desired := Vector3.ZERO if stand.active else slopes.constrain(direction * pace_limit)
+	var pre_floor := get_floor_normal() if grounded_before else Vector3.UP
+	var pre_motion := get_real_velocity().slide(Vector3.UP) if balance_allowed and grounded_before else Vector3.ZERO
+	if balance_allowed and grounded_before:
+		desired = slopes.constrain(ground_balance.steer(desired, pre_floor))
 	var from := global_position
 	var destination := global_position + desired * delta
 	var sample := Vector2(destination.x, destination.z)
@@ -536,12 +548,18 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		response.sampled = false
 		gait.update(delta, 0., 0., low, 0., 0.)
 		slopes.reset()
+		ground_balance.reset()
 		wading.reset()
 		foot_support.reset()
 		move_begun = false
 		return
 
 	var actual := get_real_velocity()
+	var check_balance := balance_allowed and grounded_before and is_on_floor() and jump.state == JumpMotion.State.GROUND
+	if check_balance:
+		ground_balance.inspect_body(self, beach, from, pre_motion, pre_floor, response.stamina)
+		ground_balance.inspect_ground(beach, from, actual, pre_floor, get_floor_normal(),
+				pre_motion, response.stamina, delta)
 	var speed := Vector2(actual.x, actual.z).length()
 	if speed > 0.10:
 		desired_yaw = atan2(actual.x, actual.z)
@@ -571,6 +589,10 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var slope_blend := smoothstep(.12, .55, stealth.locomotion) if stance > 0.0 else 1.0
 	var slope_weight := slopes.weight * slope_blend if slope_pose else 0.0
 	var stride_scale := lerpf(1.0, slopes.stride_scale, slope_blend) if slope_pose else 1.0
+	var balance_support := 0.0
+	if balance_allowed and grounded:
+		stride_scale *= ground_balance.stride_scale()
+		balance_support = ground_balance.extra_support()
 	var climbing_effort := .34 * slopes.uphill * smoothstep(.06, .34, speed) if slope_pose else 0.0
 	gait.repose.exertion = minf(1.0, response.effort + climbing_effort)
 	var wet_steps := can_wade and grounded and jump.state == JumpMotion.State.GROUND
@@ -586,7 +608,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var wet_run_pose := wading.run_blend * smoothstep(Wading.MIN_WET, .14, wading.depth) if wet_steps else 0.0
 	gait.update(delta, gait_travel, speed if grounded else 0.,
 			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer,
-			wet_run_pose, stride_scale, slope_weight)
+			wet_run_pose, stride_scale, slope_weight, balance_support)
 	response.pose(gait, self, model, attention, delta, moisture.hair_water())
 	if stand.active and grounded:
 		foot_support.set_precision(false, delta)
@@ -607,6 +629,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var is_low := stance > 0.0
 	if slope_pose:
 		slopes.pose(gait, model, low, speed, stealth.phase if is_low else gait.step_phase, slope_blend)
+	if balance_allowed and grounded:
+		ground_balance.pose(gait, model)
 	if is_low != was_low:
 		foot_support.reset()
 	was_low = is_low
@@ -626,6 +650,11 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, run_support,
 				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight,
 				gait.run_weight, stride_scale, slope_weight)
+	if check_balance:
+		ground_balance.inspect_feet(self, foot_support, beach, from, pre_motion, pre_floor,
+				response.stamina, delta)
+	else:
+		ground_balance.has_history = false
 	if shared_cycle:
 		wading.pose(delta, actual, beach, ocean)
 	if leaving_water:

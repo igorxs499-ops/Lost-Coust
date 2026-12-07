@@ -1,0 +1,80 @@
+extends Node3D
+## Pedras baixas e raízes expostas na parte seca da Enseada.
+
+const Beach := preload("res://scripts/Beach.gd")
+const Planting := preload("res://scripts/VegetacaoCosta.gd")
+const Ocean := preload("res://scripts/Ocean.gd")
+
+
+func setup(beach: Beach, planting: Planting) -> void:
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color("#73675b")
+	stone.roughness = .93
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color("#584736")
+	wood.roughness = .94
+	for site: Vector3 in [
+			Vector3(-21.5, 19.4, .18), Vector3(-15.9, 17.8, .23), Vector3(-10.2, 20.1, .16),
+			Vector3(-7.5, 20.9, .13), Vector3(5.6, 17.2, .18), Vector3(17.7, 22.0, .20)]:
+		var point := Vector2(site.x, Beach.shore_offset(site.x) + site.y)
+		var floor_y := beach.surface(point)
+		if floor_y < Ocean.LEVEL + .77:
+			continue
+		build_stone(Vector3(point.x, floor_y, point.y), site.z, stone)
+	for index in range(4, planting.palms.plants.size(), 4):
+		var palm := planting.palms.plants[index].pose
+		var along := palm.basis.z.slide(Vector3.UP).normalized()
+		var center := palm.origin + along * .38
+		var point := Vector2(center.x, center.z)
+		var floor_y := beach.surface(point)
+		if floor_y < Ocean.LEVEL + .77:
+			continue
+		var root := CapsuleMesh.new()
+		root.height = .68
+		root.radius = .058
+		root.radial_segments = 8
+		root.rings = 3
+		root.material = wood
+		var shape := CapsuleShape3D.new()
+		shape.height = root.height
+		shape.radius = root.radius
+		var a := beach.surface(point - Vector2(along.x, along.z) * .25)
+		var b := beach.surface(point + Vector2(along.x, along.z) * .25)
+		along.y = (b - a) / .50
+		var rotation := Basis(Quaternion(Vector3.UP, along.normalized()))
+		add_obstacle("RaizExposta", Vector3(center.x, floor_y + .026, center.z), rotation, root, shape)
+
+
+func build_stone(point: Vector3, exposed_height: float, material: Material) -> void:
+	var form := SphereMesh.new()
+	form.radius = 1.0
+	form.height = 2.0
+	form.radial_segments = 9
+	form.rings = 5
+	var data := form.get_mesh_arrays()
+	var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	for index in vertices.size():
+		var p := vertices[index]
+		var profile := 1.0 + .12 * sin(p.x * 7.1 + p.z * 3.5) * cos(p.y * 4.9)
+		vertices[index] = p * Vector3(.22, exposed_height, .16) * profile
+	data[Mesh.ARRAY_VERTEX] = vertices
+	var stone := ArrayMesh.new()
+	stone.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+	stone.surface_set_material(0, material)
+	add_obstacle("PedraBaixa", point - Vector3.UP * .015, Basis(Vector3.UP, point.x), stone,
+			stone.create_convex_shape())
+
+
+func add_obstacle(label: String, position_on_coast: Vector3, orientation: Basis, mesh: Mesh, shape: Shape3D) -> void:
+	var body := StaticBody3D.new()
+	body.name = label
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.transform = Transform3D(orientation, position_on_coast)
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	var visible_mesh := MeshInstance3D.new()
+	visible_mesh.mesh = mesh
+	body.add_child(visible_mesh)
+	add_child(body, true)

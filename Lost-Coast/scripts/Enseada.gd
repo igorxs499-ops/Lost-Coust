@@ -12,6 +12,7 @@ const Reefs := preload("res://scripts/Recifes.gd")
 const Driftwood := preload("res://scripts/MadeiraADeriva.gd")
 const Planting:= preload("res://scripts/VegetacaoCosta.gd")
 const FreeCamera:= preload("res://scripts/CameraExploracao.gd")
+const DryObstacles := preload("res://scripts/ObstaculosCosta.gd")
 const PLAYABLE_ARTHUR := preload("res://scenes/ArthurJogavel.tscn")
 const Arthur := preload("res://scripts/ArthurJogavel.gd")
 const Lobby := preload("res://Lobby.tscn")
@@ -320,6 +321,10 @@ func build_coast() -> void :
 	vegetation.name = "VegetacaoCosteira"
 	$Paisagem.add_child(vegetation)
 	vegetation.setup(beach, camera)
+	var obstacles := DryObstacles.new()
+	obstacles.name = "ObstaculosCosteiros"
+	$Paisagem.add_child(obstacles)
+	obstacles.setup(beach, vegetation)
 	for i in 2:
 		var wood := Driftwood.new()
 		wood.name = "MadeiraADeriva%d" % (i + 1)
