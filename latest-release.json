@@ -1,20 +1,20 @@
 {
   "version": "2.07",
-  "revision": 125,
+  "revision": 126,
   "date": "2026-12-06",
   "apk": "https://lost-coast.wintryferry16.chatgpt.site/apk",
-  "bytes": 54255415,
-  "sha256": "75426023cac8a3a67aefd2c0f5e66a6385bd73a839637e67bfc7ab015d68a9b6",
-  "notes": "Corrigimos a subida de Arthur da água para pedras e plataformas.",
+  "bytes": 54301773,
+  "sha256": "cc321d99a9864f2790169a80da1158ecdec3b037667bec4678cf18813d1ecffc",
+  "notes": "O fôlego e a resistência de Arthur agora influenciam a natação.",
   "changes": {
-    "fixes": [
-      "As pernas mantêm espaço entre si e passam pela borda da plataforma sem atravessar a madeira."
-    ],
+    "fixes": [],
     "additions": [
-      "Arthur pode sair da água pela praia, por pedras ou por plataformas."
+      "Indicadores discretos de oxigênio e resistência.",
+      "Respiração ofegante, batimentos cardíacos, áudio abafado e movimentos de afogamento."
     ],
     "adjustments": [
-      "Cada bota sobe antes de cruzar a borda e pousa no próprio apoio."
+      "Arthur recupera o fôlego quando a boca ou o nariz ficam acima das ondas.",
+      "A exaustão reduz a força da natação. Sem oxigênio, Arthur perde saúde até voltar a respirar."
     ]
   }
 }
