@@ -29,6 +29,7 @@ const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
 const Breath := preload("res://scripts/FolegoArthur.gd")
 const WaterEffort := preload("res://scripts/EsforcoAquaticoArthur.gd")
+const BodyMoisture := preload("res://scripts/UmidadeArthur.gd")
 # Center of the lips and underside of the nose in Arthur's Head bind space.
 const MOUTH := Vector3(.004, .063, .109)
 const NOSE := Vector3(.005, .081, .116)
@@ -46,6 +47,7 @@ var water_transition := WaterTransition.new()
 var water_ledge := WaterLedge.new()
 var breath := Breath.new()
 var water_effort := WaterEffort.new()
+var moisture := BodyMoisture.new()
 var passive_float_time := 0.0
 var wet_exit_time := 0.0
 var exit_drop_interval := 0.0
@@ -91,7 +93,13 @@ func _ready() -> void:
 		reset_mesh_shadow(child as MeshInstance3D, false)
 	foot_support.set_knee_mesh(model_meshes)
 	stealth.hands.set_hand_mesh(model_meshes)
+	moisture.setup(skeleton, model_meshes, get_rid())
+	process_physics_priority = 10
 	hide()
+
+
+func _physics_process(delta: float) -> void:
+	moisture.step(delta, is_visible_in_tree())
 
 
 func setup(terrain: Beach, point: Vector2) -> void:
@@ -550,7 +558,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var wet_run_pose := wading.run_blend * smoothstep(Wading.MIN_WET, .14, wading.depth) if wet_steps else 0.0
 	gait.update(delta, gait_travel, speed if grounded else 0.,
 			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer, wet_run_pose)
-	response.pose(gait,self,model,attention,delta)
+	response.pose(gait, self, model, attention, delta, moisture.hair_water())
 	if stand.active and grounded:
 		foot_support.update(delta, beach, gait.step_phase, 0., 0., false, true, true,
 				global_position.y, gait.stance_fraction, 0., 0.)

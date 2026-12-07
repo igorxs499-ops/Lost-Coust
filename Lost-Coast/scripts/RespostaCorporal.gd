@@ -43,7 +43,7 @@ func measure(actor: CharacterBody3D, model: Node3D, speed: float, climate: Atten
 	effort = lerpf(effort,demand,1.-exp(-dt*(1.3 if demand>effort else .32)))
 	guard = lerpf(guard,maxf(climate.obstacle,climate.alarm),1.-exp(-7.*dt))
 
-func pose(gait, actor: CharacterBody3D, model: Node3D, attention: Attention, dt: float) -> void:
+func pose(gait, actor: CharacterBody3D, model: Node3D, attention: Attention, dt: float, hair_water := 0.0) -> void:
 	var s: Skeleton3D = gait.skeleton
 	var gait_weight: float = gait.movement
 	var target_load := -sin(TAU*gait.step_phase)*gait_weight*(1.-float(gait.run_weight))*(1.-.50*float(gait.running))
@@ -85,7 +85,11 @@ func pose(gait, actor: CharacterBody3D, model: Node3D, attention: Attention, dt:
 		var target := Vector2(air.x,air.z)*(.031*gust)+Vector2(gravity.x,gravity.z)*.18-Vector2(accel.x,accel.z)*.004
 		target += Vector2(-turn.y*.012,turn.x*.009)
 		target = target.limit_length(.145 if i<2 else .11)
-		var rate := rates[i]+((target-springs[i])*95.-rates[i]*16.)*dt
+		# A água aumenta a inércia dos fios e reduz o movimento produzido pelo ar.
+		target *= lerpf(1.0, .54, hair_water)
+		var stiffness := lerpf(95.0, 48.0, hair_water)
+		var damping := lerpf(16.0, 14.0, hair_water)
+		var rate := rates[i] + ((target - springs[i]) * stiffness - rates[i] * damping) * dt
 		rates[i] = rate
 		springs[i] = (springs[i]+rate*dt).limit_length(.16)
 		var offset := Basis.from_euler(Vector3(-springs[i].y,0.,springs[i].x))

@@ -110,6 +110,7 @@ func _ready() -> void :
 	weather.configure($Mundo.environment.sky.sky_material)
 	build_ui()
 	day_cycle.configure(sun, $Lua, $Mundo.environment, weather)
+	arthur.moisture.configure(ocean, beach, weather, day_cycle)
 	update_camera(1.0)
 	build_coast()
 	rain = RAIN_SCENE.instantiate()
@@ -193,6 +194,7 @@ func receive_online_pose(packet: PackedByteArray) -> void:
 	if not is_instance_valid(remote_arthur):
 		remote_arthur = RemoteArthur.new()
 		add_child(remote_arthur)
+		remote_arthur.actor.moisture.configure(ocean, beach, weather, day_cycle)
 	remote_arthur.receive(packet)
 
 
