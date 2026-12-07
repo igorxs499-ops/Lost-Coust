@@ -66,6 +66,11 @@ func update(delta: float, swimming: bool, effort: float, current_load := 0.0) ->
 		health = minf(MAX_POINTS, health + 2.0 * delta)
 
 
+func apply_impact_damage(points: float) -> void:
+	health = maxf(0.0, health - points)
+	dry_time = 0.0
+
+
 func power() -> float:
 	if health <= 0.0:
 		return 0.0

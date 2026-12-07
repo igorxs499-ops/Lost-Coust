@@ -3,10 +3,14 @@ extends "res://tests/verificar_inclinacoes_arthur.gd"
 const Props := preload("res://scripts/ObstaculosCosta.gd")
 const Climb := preload("res://scripts/EscaladaArthur.gd")
 const Jump := preload("res://scripts/SaltoArthur.gd")
+const Fall := preload("res://scripts/QuedaArthur.gd")
 
 var greatest_grip_error := 0.0
 var greatest_motion := 0.0
 var deepest_leg_clip := 0.0
+var least_knee_gap := INF
+var greatest_knee_gap := 0.0
+var end_boot_error := 0.0
 var states: Dictionary = {}
 var alternating_ticks := 0
 
@@ -53,6 +57,21 @@ func run() -> void:
 	check(greatest_grip_error < .033 and greatest_motion < .093,
 		"as mãos sustentadas ficam nos apoios e a cápsula percorre o trajeto sem saltos")
 	check(deepest_leg_clip < .031, "joelhos e solas passam pela borda com folga")
+	check(least_knee_gap > .19 and greatest_knee_gap < .36 and end_boot_error < .035,
+		"joelhos seguem em faixas separadas e as duas botas se encaixam no fim da subida")
+	await clear_stage()
+
+	await fixture()
+	actor.request_climb()
+	await sample(36)
+	actor.request_climb()
+	await sample(52)
+	actor.request_climb()
+	await sample(54)
+	actor.climb.forced_release = true
+	await sample(4)
+	check(not actor.climb.active and actor.fall.active and actor.fall.cause == Fall.Cause.CLIMB,
+		"perder a pegada devolve a cápsula à gravidade e registra a origem da queda")
 	await clear_stage()
 
 	await fixture()
@@ -144,6 +163,20 @@ func sample(frames: int, input := Vector3.ZERO, driven_frames := -1) -> void:
 					var relative: Vector3 = point - climb.station.edge
 					var inside := relative.dot(climb.supports.heading)
 					deepest_leg_clip = maxf(deepest_leg_clip, minf(inside, -relative.y))
+		if climb.state == Climb.State.MANTLE and climb.time / climb.duration > .66:
+			var left := actor.foot_support.feet[0]
+			var right := actor.foot_support.feet[1]
+			var rig := actor.skeleton
+			var gap := rig.to_global(rig.get_bone_global_pose(left.shin).origin)
+			gap -= rig.to_global(rig.get_bone_global_pose(right.shin).origin)
+			var width := gap.dot(climb.supports.across)
+			least_knee_gap = minf(least_knee_gap, width)
+			greatest_knee_gap = maxf(greatest_knee_gap, width)
+			if climb.time >= climb.duration - DT:
+				for index in 2:
+					var foot := actor.foot_support.feet[index]
+					var ankle := rig.to_global(rig.get_bone_global_pose(foot.ankle).origin)
+					end_boot_error = maxf(end_boot_error, ankle.distance_to(climb.deck_boots[index].origin))
 		for index in 2:
 			if climb.hand_fixed[index] < .985:
 				continue

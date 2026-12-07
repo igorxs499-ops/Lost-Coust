@@ -126,6 +126,7 @@ func build_crate(point: Vector3, height: float) -> void:
 	shape.size = size
 	var body := StaticBody3D.new()
 	body.name = "CaixoteDeCarga"
+	body.set_meta(&"impact_surface", &"wood")
 	body.collision_layer = 1
 	body.collision_mask = 0
 	body.position = point + Vector3.UP * (height * .5 - .045)
@@ -176,6 +177,7 @@ func build_stone(point: Vector3, exposed_height: float, material: Material) -> v
 func add_obstacle(label: String, position_on_coast: Vector3, orientation: Basis, mesh: Mesh, shape: Shape3D) -> void:
 	var body := StaticBody3D.new()
 	body.name = label
+	body.set_meta(&"impact_surface", &"wood" if label == "RaizExposta" else &"rock")
 	body.collision_layer = 1
 	body.collision_mask = 0
 	body.transform = Transform3D(orientation, position_on_coast)

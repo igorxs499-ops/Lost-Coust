@@ -394,7 +394,7 @@ func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
 			target = target.interpolate_with(hung_boot(index, next, after), step)
 			target.origin += (Vector3.UP * .125 - supports.heading * .115) * sin(PI * step)
 			plant = lerpf(plant, float(after != null), step) * (1.0 - sin(PI * step))
-		State.MANTLE, State.LOWER:
+		State.LOWER:
 			var delay := .0 if index == 0 else .16
 			var stretch := smoothstep(.27 + delay, .64 + delay, rise)
 			var enter := smoothstep(.64 + delay * .67, .88 + delay * .70, rise)
@@ -402,10 +402,24 @@ func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
 			var knee_room := .23 if index == 0 else .30
 			var swing := boot.origin - supports.heading * ((boot.origin - station.edge).dot(supports.heading) + knee_room)
 			swing.y += .095
-			var lifted := target.origin.lerp(swing, stretch)
-			target.origin = lifted.lerp(boot.origin, enter)
+			target.origin = target.origin.lerp(swing, stretch).lerp(boot.origin, enter)
 			target.basis = target.basis.slerp(boot.basis, stretch).orthonormalized()
 			plant = plant * (1.0 - stretch) + enter
+		State.MANTLE:
+			var delay := .075 * index
+			var lift := smoothstep(.27 + delay, .66 + delay, rise)
+			var cross_edge := smoothstep(.66 + delay, .82 + delay, rise)
+			var press := smoothstep(.79 + delay, .92 + delay, rise)
+			var boot := deck_boots[index]
+			# A bota sobe pelo lado de fora, cruza a quina já acima do
+			# convés e só então assenta a sola na superfície.
+			var outside := boot.origin - supports.heading * ((boot.origin - station.edge).dot(supports.heading) + .25)
+			var clearance := .135 if index == 0 else .115
+			outside.y += clearance
+			target.origin = target.origin.lerp(outside, lift).lerp(boot.origin + Vector3.UP * clearance, cross_edge)
+			target.origin = target.origin.lerp(boot.origin, press)
+			target.basis = target.basis.slerp(boot.basis, lift).orthonormalized()
+			plant = plant * (1.0 - lift) + press
 		State.STEP_OFF:
 			var landing := end + supports.across * foot.lane * .129 + Vector3.UP * .082
 			target.origin = from_boots[index].origin.lerp(landing, step_off)
@@ -415,13 +429,44 @@ func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
 	var toe_rest := rig.get_bone_rest(foot.toe).basis.get_rotation_quaternion()
 	rig.set_bone_pose_rotation(foot.toe, rig.get_bone_pose_rotation(foot.toe).slerp(toe_rest, .86))
 	var guide := supports.heading + supports.across * foot.lane * .27 + Vector3.UP * .32
-	if state == State.MANTLE or state == State.LOWER:
+	if state == State.LOWER:
 		var clear := smoothstep(.36, .51, rise) * (1.0 - smoothstep(.86, .95, rise))
 		var bent := Vector3.UP * 1.45 - supports.heading * .25 + supports.across * foot.lane * .48
 		guide = guide.lerp(bent, clear)
+	elif state == State.MANTLE:
+		var delay := .075 * index
+		var transfer := smoothstep(.37 + delay, .63 + delay, rise)
+		var planted := smoothstep(.74 + delay, .89 + delay, rise)
+		var leading := -supports.heading * .18 + Vector3.UP * 1.18 + supports.across * foot.lane * .20
+		var standing := supports.heading + supports.across * foot.lane * .10
+		guide = guide.lerp(leading, transfer).lerp(standing, planted)
+	var ankle := inverse * target.origin
 	var knee := (inverse.basis * guide).normalized()
-	feet.solve(foot, inverse * target.origin, (inverse.basis * target.basis).orthonormalized(),
+	if state == State.MANTLE:
+		var constrained := deck_knee(foot, ankle, (inverse.basis * supports.across).normalized())
+		knee = knee.lerp(constrained, smoothstep(.59, .77, rise)).normalized()
+	feet.solve(foot, ankle, (inverse.basis * target.basis).orthonormalized(),
 			0.0, 0.0, Vector3.ZERO, 0.0, knee)
+	if state == State.MANTLE:
+		var error := rig.to_global(rig.get_bone_global_pose(foot.ankle).origin).distance_to(target.origin)
+		foot_load[index] *= 1.0 - smoothstep(.014, .085, error)
+
+
+func deck_knee(foot: Feet.Foot, ankle: Vector3, across: Vector3) -> Vector3:
+	var hip := rig.get_bone_global_pose(gait.hips).origin
+	var thigh := rig.get_bone_global_pose(foot.thigh).origin
+	var ray := ankle - thigh
+	var axis := ray.normalized()
+	var length := clampf(ray.length(), .14, foot.thigh_length + foot.shin_length - Feet.REACH_MARGIN)
+	var along := (foot.thigh_length ** 2 - foot.shin_length ** 2 + length ** 2) / (2.0 * length)
+	var bend := sqrt(maxf(.00001, foot.thigh_length ** 2 - along ** 2))
+	var side := across.slide(axis)
+	var center := thigh + axis * along
+	var signed_offset := (center - hip).dot(across) * foot.lane
+	var steer := clampf((.133 - signed_offset) / maxf(.001, bend * side.length()), -.79, .79)
+	# A coxa fica na faixa da própria bota. O outro componente do
+	# plano de flexão continua apontando para a frente do joelho.
+	return side.normalized() * steer * foot.lane + axis.cross(side).normalized() * sqrt(1.0 - steer * steer)
 
 
 func hung_boot(index: int, at: Holds.Station, contact: Holds.Hold) -> Transform3D:

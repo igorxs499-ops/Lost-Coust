@@ -10,6 +10,8 @@ const CROUCH_HEIGHT := 1.57
 const Gait := preload("res://scripts/MarchaArthur.gd")
 const FootSupport := preload("res://scripts/ApoioDosPes.gd")
 const JumpMotion := preload("res://scripts/SaltoArthur.gd")
+const FallMotion := preload("res://scripts/QuedaArthur.gd")
+const FallBody := preload("res://scripts/CorpoEmQuedaArthur.gd")
 const Attention := preload("res://scripts/AtencaoArthur.gd")
 const StandMotion := preload("res://scripts/LevantarArthur.gd")
 const Response := preload("res://scripts/RespostaCorporal.gd")
@@ -73,6 +75,8 @@ var stealth: Furtividade
 const Furtividade := preload("res://scripts/FurtividadeArthur.gd")
 var gait: Gait
 var jump: JumpMotion
+var fall := FallMotion.new()
+var fall_body: FallBody
 var foot_support: FootSupport
 var stand: StandMotion
 var move_begun := false
@@ -97,6 +101,7 @@ func _ready() -> void:
 	vault = VaultMotion.new(gait, foot_support, stealth.hands)
 	climb = ClimbMotion.new(gait, foot_support, stealth.hands)
 	jump = JumpMotion.new(gait, self)
+	fall_body = FallBody.new(gait, foot_support, stealth.hands, self)
 	wading = Wading.new(gait, foot_support)
 	stand = StandMotion.new(gait, foot_support, stealth.hands)
 	response = Response.new(skeleton)
@@ -144,6 +149,8 @@ func set_controlled(controlled: bool) -> void:
 			stand.active = false
 			crouching = true
 		jump.reset()
+		fall.reset()
+		fall_body.reset()
 		velocity = Vector3.ZERO
 		pace = 0
 		traction = Vector3.ZERO
@@ -343,6 +350,8 @@ func dive_clearance(heading: Vector3, minimum: float) -> bool:
 
 
 func enter_water(submersion: float, from_stance := false) -> void:
+	fall.transfer_to_water()
+	fall_body.reset()
 	floor_max_angle = ORIGINAL_FLOOR_ANGLE
 	slopes.reset()
 	ground_balance.reset()
@@ -399,7 +408,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	climb_command = 0
 	climb_window = maxf(0.0, climb_window - delta)
 	climb_poll = maxf(0.0, climb_poll - delta)
-	if breath.health <= 0.0:
+	if breath.health <= 0.0 and not fall.active:
 		ground_balance.reset()
 		vault.reset()
 		clear_climb()
@@ -408,6 +417,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		water_effort.applied = false
 		step_unconscious(delta)
 		return
+	if breath.health <= 0.0:
+		direction = Vector3.ZERO
+		climb_window = 0.0
 	water_effort.restore(skeleton)
 	var pressed_water_lift := water_axis > .25 and not held_water_lift
 	held_water_lift = water_axis > .25
@@ -441,6 +453,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			water_transition.reset()
 			last_water_support = 0.
 		if swimmer.active:
+			if breath.health <= 0.0:
+				step_unconscious(delta)
+				return
 			if water_ledge.ready_to_probe(delta, direction, water_axis, swimmer) and water_ledge.begin(
 					self, direction, water_transition.mean_level, swimmer, foot_support,
 					(capsule.shape as CapsuleShape3D).radius, STANDING_HEIGHT):
@@ -541,6 +556,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			step_vault(delta, direction)
 			return
 	var balance_allowed := on_dry_ground and upright and vault.recovery <= 0.0
+	var fall_source := FallMotion.Cause.EDGE if ground_balance.reaction == GroundBalance.Reaction.NONE else FallMotion.Cause.STUMBLE
 	ground_balance.advance(delta, balance_allowed, global_position)
 	var desired := Vector3.ZERO if stand.active else slopes.constrain(direction * pace_limit)
 	var pre_floor := get_floor_normal() if grounded_before else Vector3.UP
@@ -583,8 +599,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		var steering := jump.steering_weight()
 		horizontal = momentum.lerp(horizontal, steering)
 		traction *= steering
-	elif jump.state == JumpMotion.State.FALL:
-		var momentum := Vector3(velocity.x, 0., velocity.z)
+	elif jump.state == JumpMotion.State.FALL or (fall.active and not grounded_before
+			and not leaving_water and jump.state == JumpMotion.State.GROUND):
+		var momentum := velocity.slide(Vector3.UP)
 		horizontal = momentum if desired.is_zero_approx() else momentum.move_toward(desired, 1.35 * delta)
 		traction = Vector3.ZERO
 	elif jump.state == JumpMotion.State.LAND:
@@ -614,8 +631,12 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		floor_snap_length = minf(snap, .032)
 	elif not grounded_before or takeoff > 0.:
 		floor_snap_length = 0. if upright and (jump.state != JumpMotion.State.GROUND or incoming < -JumpMotion.FALL_SPEED) else snap
+	var impact_velocity := velocity
 	move_and_slide()
 	floor_snap_length = snap
+	if not leaving_water:
+		fall.observe(delta, self, from, impact_velocity, grounded_before, takeoff > 0.0,
+				fall_source, beach, ocean, breath, GRAVITY)
 	if ocean != null and jump.state == JumpMotion.State.AIR and not grounded_before and is_on_floor():
 		var landing := Vector2(global_position.x, global_position.z)
 		var column := water_level(landing) - beach.surface(landing)
@@ -631,6 +652,8 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		water_transition.reset()
 		last_water_support = 0.
 		jump.reset()
+		fall.reset()
+		fall_body.reset()
 		velocity = Vector3.ZERO
 		previous_speed = 0.
 		traction = Vector3.ZERO
@@ -764,8 +787,10 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		var jump_weight := jump.pose()
 		if grounded:
 			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
+	fall_body.pose(delta, fall, self, GRAVITY, low)
 	previous_speed = speed
-	update_breath(delta, false, 0.0)
+	if breath.health > 0.0 or not fall.active:
+		update_breath(delta, false, 0.0)
 
 
 func try_climb(direction: Vector3) -> bool:
@@ -780,6 +805,8 @@ func try_climb(direction: Vector3) -> bool:
 	if not climb.begin(self, ocean, approach.normalized(), airborne, response.stamina):
 		return false
 	climb_window = 0.0
+	fall.reset()
+	fall_body.reset()
 	jump.reset()
 	wading.reset()
 	ground_balance.reset()
@@ -798,8 +825,7 @@ func step_climb(delta: float, direction: Vector3, command: int) -> void:
 	model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-12.0 * delta))
 	var outcome := climb.update(delta, self, direction, command, response.stamina)
 	if outcome == ClimbMotion.Result.RELEASE:
-		# Retoma somente a gravidade e a aterrissagem do salto existente.
-		velocity = Vector3(0.0, minf(0.0, velocity.y), 0.0)
+		fall.begin(FallMotion.Cause.CLIMB, global_position.y, velocity)
 		jump.enter(JumpMotion.State.FALL, jump.fall, .29)
 	else:
 		climb.pose(delta, response.stamina)
@@ -829,6 +855,11 @@ func step_vault(delta: float, direction: Vector3) -> void:
 		vault.finish_pose()
 		foot_support.reset()
 	elif outcome == VaultMotion.Outcome.ABORTED:
+		# move_and_collide preserva o is_on_floor anterior à transposição.
+		var support := KinematicCollision3D.new()
+		var has_floor := test_move(global_transform, Vector3.DOWN * .08, support, .001)
+		if not has_floor or support.get_normal().y < cos(ORIGINAL_FLOOR_ANGLE):
+			fall.begin(FallMotion.Cause.VAULT, global_position.y, velocity)
 		previous_speed = velocity.slide(Vector3.UP).length()
 	update_breath(delta, false, 0.0)
 
