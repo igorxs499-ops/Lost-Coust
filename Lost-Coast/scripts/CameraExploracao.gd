@@ -20,6 +20,8 @@ var lift: VBoxContainer
 var perspective_button: Button
 var jump_button: Button
 var vault_button: Button
+var climb_button: Button
+var climbing_controls := false
 var run_button: Button
 var crouch_button: Button
 var ground_controls: VBoxContainer
@@ -99,7 +101,7 @@ func configure(view: Camera3D, terrain: Node3D, layer: Control, tap: Callable, c
 	ground_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ground_controls.offset_left = -166.0
 	ground_controls.offset_right = -28.0
-	ground_controls.offset_top = -366.0
+	ground_controls.offset_top = -421.0
 	ground_controls.offset_bottom = -105.0
 	depth_label = Label.new()
 	depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -112,6 +114,9 @@ func configure(view: Camera3D, terrain: Node3D, layer: Control, tap: Callable, c
 	vault_button = CoastControl.make("up", "Transpor")
 	vault_button.pressed.connect(actor.request_vault)
 	ground_controls.add_child(vault_button)
+	climb_button = CoastControl.make("up", "Escalar")
+	climb_button.pressed.connect(actor.request_climb)
+	ground_controls.add_child(climb_button)
 	run_button = CoastControl.make("run", "Andar")
 	run_button.toggle_mode = true
 	run_button.pressed.connect(toggle_run)
@@ -207,6 +212,9 @@ func toggle_run() -> void:
 
 
 func toggle_crouch() -> void:
+	if grounded and actor.climb.active:
+		actor.request_climb_down()
+		return
 	if not grounded or (actor.crouching and movement_input().length() > .12):
 		sync_ground_buttons()
 		return
@@ -216,20 +224,27 @@ func toggle_crouch() -> void:
 
 func sync_ground_buttons() -> void:
 	var swimming := actor.swimmer.active
-	if swimming != swimming_controls:
+	var climbing := actor.climb.active
+	if swimming != swimming_controls or climbing != climbing_controls:
 		swimming_controls = swimming
-		jump_button.text = "Subir" if swimming else "Pular"
-		crouch_button.icon = CoastControl.texture("down" if swimming else "crouch")
+		climbing_controls = climbing
+		jump_button.text = "Subir" if swimming or climbing else "Pular"
+		crouch_button.icon = CoastControl.texture("down" if swimming or climbing else "crouch")
 		crouch_button.set_pressed_no_signal(false)
-		crouch_button.toggle_mode = not swimming
-		depth_label.visible = swimming
-		run_button.visible = not swimming
-		vault_button.visible = not swimming
+		crouch_button.toggle_mode = not swimming and not climbing
+		depth_label.visible = swimming or climbing
+		run_button.visible = not swimming and not climbing
+		vault_button.visible = not swimming and not climbing
+		climb_button.visible = not swimming and not climbing
 		if not swimming:
 			water_fingers.clear()
 			water_mouse = 0.0
 			if not first_person:
 				tilt = clampf(tilt, -.77, -.08)
+	if climbing:
+		crouch_button.text = "Descer"
+		crouch_button.disabled = false
+		return
 	if swimming:
 		crouch_button.text = "Mergulhar"
 		crouch_button.disabled = false
@@ -244,8 +259,8 @@ func sync_ground_buttons() -> void:
 
 
 func stand_button_disabled() -> bool:
-	return actor.stand.active or (actor.crouching and (
-			not actor.can_start_stand() or movement_input().length() > .12))
+	return not actor.climb.active and (actor.crouch_blocked_by_run() or actor.stand.active or (actor.crouching and (
+			not actor.can_start_stand() or movement_input().length() > .12)))
 
 
 func _reset_input() -> void :
@@ -325,9 +340,12 @@ func _physics_process(delta: float) -> void:
 	actor.step(delta, yaw_basis * Vector3(output.x, 0.0, output.y),
 			0.0 if input_suspended else clampf(lift_input, -1., 1.))
 	water_meters.update(actor.breath, actor.swimmer.active)
-	if (actor.swimmer.active != swimming_controls or run_button.button_pressed != actor.running or crouch_button.button_pressed != actor.crouching
+	if (actor.swimmer.active != swimming_controls or actor.climb.active != climbing_controls
+			or run_button.button_pressed != actor.running or crouch_button.button_pressed != actor.crouching
 			or crouch_button.disabled != stand_button_disabled()):
 		sync_ground_buttons()
+	if climbing_controls:
+		depth_label.text = "Resistência · %d%%" % roundi(actor.response.stamina * 100.0)
 	if input_suspended:
 		return
 	var waterline := 0.0
@@ -448,7 +466,9 @@ func tap_ground_action(screen: Vector2, finger := NO_FINGER) -> bool:
 		actor.request_jump()
 	elif vault_button.visible and vault_button.get_global_rect().has_point(screen):
 		actor.request_vault()
-	elif run_button.get_global_rect().has_point(screen):
+	elif climb_button.visible and climb_button.get_global_rect().has_point(screen):
+		actor.request_climb()
+	elif run_button.visible and run_button.get_global_rect().has_point(screen):
 		toggle_run()
 	elif crouch_button.get_global_rect().has_point(screen):
 		toggle_crouch()
@@ -468,6 +488,8 @@ func _unhandled_input(event: InputEvent) -> void :
 				actor.request_jump()
 			KEY_E:
 				actor.request_vault()
+			KEY_F:
+				actor.request_climb()
 			KEY_V:
 				toggle_perspective()
 			KEY_SHIFT:

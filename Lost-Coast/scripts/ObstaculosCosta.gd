@@ -1,5 +1,5 @@
 extends Node3D
-## Pedras, raízes expostas e caixotes na parte seca da Enseada.
+## Pedras, raízes, caixotes e o afloramento na parte seca da Enseada.
 
 const Beach := preload("res://scripts/Beach.gd")
 const Planting := preload("res://scripts/VegetacaoCosta.gd")
@@ -48,6 +48,70 @@ func setup(beach: Beach, planting: Planting) -> void:
 		var floor_y := beach.surface(point)
 		if floor_y >= Ocean.LEVEL + .85:
 			build_crate(Vector3(point.x, floor_y, point.y), site.z)
+
+	var cliff := Vector2(8.0, Beach.shore_offset(8.0) + 19.4)
+	var rock_floor := beach.surface(cliff)
+	if rock_floor >= Ocean.LEVEL + .85:
+		build_climbing_rock(Vector3(cliff.x, rock_floor, cliff.y))
+
+
+func build_climbing_rock(point: Vector3) -> void:
+	var rock := StaticBody3D.new()
+	rock.name = "AfloramentoCosteiro"
+	rock.position = point
+	rock.collision_layer = 1
+	rock.collision_mask = 0
+	var rules := [
+		[-.23, 2.46, 1.76, -.735, 1.04],
+		[.29, .44, 1.68, -.902, -.57],
+		[.68, .83, 1.61, -.905, -.56],
+		[1.08, 1.24, 1.56, -.903, -.55],
+		[1.56, 1.71, 1.45, -.900, -.55],
+		[1.94, 2.08, 1.37, -.896, -.55],
+	]
+	var colors := ["#786955", "#827262", "#91806c", "#807160", "#948370", "#a2917a"]
+	for index in rules.size():
+		var slab: Array = rules[index]
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color(colors[index])
+		material.roughness = .96
+		add_rock_stratum(rock, slab[0], slab[1], slab[2], slab[3], slab[4], material)
+	add_child(rock)
+
+
+func add_rock_stratum(rock: StaticBody3D, bottom: float, top: float, half: float, front: float,
+		back: float, material: Material) -> void:
+	var outline := PackedVector2Array([
+		Vector2(-half + .23, front), Vector2(half - .31, front),
+		Vector2(half, front + .24), Vector2(half - .075, back - .15),
+		Vector2(half - .35, back), Vector2(-half + .28, back - .04),
+		Vector2(-half, back - .31), Vector2(-half + .045, front + .31),
+	])
+	var points := PackedVector3Array()
+	for height: float in [bottom, top]:
+		for point in outline:
+			var base := .972 if height == bottom else 1.0
+			points.append(Vector3(point.x * base, height, point.y))
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = points
+	var collider := CollisionShape3D.new()
+	collider.shape = hull
+	rock.add_child(collider)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(material)
+	var count := outline.size()
+	for index in range(1, count - 1):
+		for vertex: int in [count, count + index, count + index + 1, 0, index + 1, index]:
+			surface.add_vertex(points[vertex])
+	for index in count:
+		var next := (index + 1) % count
+		for vertex: int in [index, next, count + index, next, count + next, count + index]:
+			surface.add_vertex(points[vertex])
+	surface.generate_normals()
+	var visible := MeshInstance3D.new()
+	visible.mesh = surface.commit()
+	rock.add_child(visible)
 
 
 func build_crate(point: Vector3, height: float) -> void:

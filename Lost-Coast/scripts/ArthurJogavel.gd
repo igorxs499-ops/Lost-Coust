@@ -29,6 +29,7 @@ const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
 const Breath := preload("res://scripts/FolegoArthur.gd")
 const WaterEffort := preload("res://scripts/EsforcoAquaticoArthur.gd")
+const ClimbMotion := preload("res://scripts/EscaladaArthur.gd")
 const VaultMotion := preload("res://scripts/TransposicaoArthur.gd")
 const GroundBalance := preload("res://scripts/EquilibrioArthur.gd")
 const SlopeMotion := preload("res://scripts/TerrenoInclinadoArthur.gd")
@@ -54,6 +55,10 @@ var water_effort := WaterEffort.new()
 var moisture := BodyMoisture.new()
 var slopes := SlopeMotion.new()
 var ground_balance := GroundBalance.new()
+var climb: ClimbMotion
+var climb_command := 0
+var climb_window := 0.0
+var climb_poll := 0.0
 var vault: VaultMotion
 var vault_requested := false
 var passive_float_time := 0.0
@@ -90,6 +95,7 @@ func _ready() -> void:
 	water_effort.setup(swimmer)
 	stealth = Furtividade.new(gait)
 	vault = VaultMotion.new(gait, foot_support, stealth.hands)
+	climb = ClimbMotion.new(gait, foot_support, stealth.hands)
 	jump = JumpMotion.new(gait, self)
 	wading = Wading.new(gait, foot_support)
 	stand = StandMotion.new(gait, foot_support, stealth.hands)
@@ -145,6 +151,7 @@ func set_controlled(controlled: bool) -> void:
 		ground_balance.reset()
 		vault.reset()
 		vault_requested = false
+		clear_climb()
 		yaw_rate = 0.0
 		response.sampled = false
 		walking = false
@@ -155,13 +162,40 @@ func set_controlled(controlled: bool) -> void:
 
 
 func request_jump() -> void:
+	if climb.active:
+		climb_command = 1
+		return
 	if not vault.active and not stand.active and not swimmer.active and not swimmer.exiting:
 		jump.requested = true
 
 
 func request_vault() -> void:
-	if not vault.active and not swimmer.active and not swimmer.exiting and not crouching:
+	if not climb.active and not vault.active and not swimmer.active and not swimmer.exiting and not crouching:
 		vault_requested = true
+
+
+func request_climb() -> void:
+	if climb.active:
+		climb_command = 1
+	elif not vault.active and not swimmer.active and not swimmer.exiting and not crouching:
+		climb_window = .26
+		climb_poll = 0.0
+
+
+func request_climb_down() -> void:
+	if climb.active:
+		climb_command = -1
+
+
+func clear_climb() -> void:
+	climb.reset()
+	climb_command = 0
+	climb_window = 0.0
+	climb_poll = 0.0
+
+
+func crouch_blocked_by_run() -> bool:
+	return running or (gait.running > .32 and previous_speed > WALK_SPEED + .22)
 
 
 func can_start_stand() -> bool:
@@ -170,7 +204,8 @@ func can_start_stand() -> bool:
 
 
 func toggle_crouch() -> void:
-	if vault.active or swimmer.active or swimmer.exiting or stand.active or jump.state != JumpMotion.State.GROUND:
+	if climb.active or vault.active or swimmer.active or swimmer.exiting or stand.active or (
+			jump.state != JumpMotion.State.GROUND or (not crouching and crouch_blocked_by_run())):
 		return
 	if not crouching:
 		crouching = true
@@ -181,7 +216,7 @@ func toggle_crouch() -> void:
 
 
 func toggle_run() -> void:
-	if vault.active or swimmer.active or swimmer.exiting or crouching or stand.active:
+	if climb.active or vault.active or swimmer.active or swimmer.exiting or crouching or stand.active:
 		return
 	pace = (pace + 1) % SPEEDS.size()
 
@@ -211,11 +246,17 @@ func adjust_stance(delta: float) -> void:
 
 
 func eye_height() -> float:
+	if climb.active or climb.recovery > 0.0:
+		var eyes := skeleton.to_global(skeleton.get_bone_global_pose(gait.head) * Vector3(0.0, .11, .03))
+		return clampf(eyes.y - global_position.y, .45, 1.74)
 	var upright_eye := lerpf(1.66, 1.38, smoothstep(0., 1., stance))
 	return lerpf(swimmer.eye_offset(), upright_eye, swimmer.land_mix)
 
 
 func follow_height() -> float:
+	if climb.active or climb.recovery > 0.0:
+		var chest := skeleton.to_global(skeleton.get_bone_global_pose(gait.chest).origin)
+		return clampf(chest.y - global_position.y, .48, 1.37)
 	var upright_follow := lerpf(1.24, 0.93, smoothstep(0., 1., stance))
 	var water_follow := lerpf(.62 + .14 * swimmer.forward.weight, .86, swimmer.idle.weight)
 	return lerpf(water_follow, upright_follow, swimmer.land_mix)
@@ -255,7 +296,7 @@ func update_breath(delta: float, swimming: bool, effort: float) -> void:
 	if swimming:
 		if not water_ledge.active:
 			water_effort.pose(delta, swimmer, breath, true)
-	elif not swimmer.exiting and not crouching and not stand.active and jump.state == JumpMotion.State.GROUND:
+	elif not climb.active and not swimmer.exiting and not crouching and not stand.active and jump.state == JumpMotion.State.GROUND:
 		water_effort.pose(delta, swimmer, breath, false)
 
 
@@ -307,6 +348,7 @@ func enter_water(submersion: float, from_stance := false) -> void:
 	ground_balance.reset()
 	vault.reset()
 	vault_requested = false
+	clear_climb()
 	swimmer.begin(submersion, from_stance, velocity.slide(Vector3.UP).length())
 	wading.reset()
 	jump.reset()
@@ -353,9 +395,14 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var wants_vault := vault_requested
 	vault_requested = false
+	var climb_input := climb_command
+	climb_command = 0
+	climb_window = maxf(0.0, climb_window - delta)
+	climb_poll = maxf(0.0, climb_poll - delta)
 	if breath.health <= 0.0:
 		ground_balance.reset()
 		vault.reset()
+		clear_climb()
 		floor_max_angle = ORIGINAL_FLOOR_ANGLE
 		# Capture the last visible pose with its effort layer before relaxing it.
 		water_effort.applied = false
@@ -431,9 +478,17 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			update_breath(delta, true, 1.0 if swimmer.dive.powered else maxf(effort, swimmer.automatic_lift))
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
+	if climb.active:
+		step_climb(delta, direction, climb_input)
+		return
 	if vault.active:
 		step_vault(delta, direction)
 		return
+	if climb_window > 0.0 and climb_poll <= 0.0 and not swimmer.exiting and immersion <= Wading.MIN_WET:
+		if try_climb(direction):
+			step_climb(delta, Vector3.ZERO, 0)
+			return
+		climb_poll = .075
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
 		foot_support.begin_crouch_step()
 	var leaving_water := swimmer.exiting
@@ -646,7 +701,10 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			wet_run_pose, stride_scale, slope_weight, balance_support)
 	if on_dry_ground:
 		vault.blend_landing(delta)
-	elif vault.recovery > 0.0:
+		climb.recover_pose(delta)
+	elif climb.recovery > 0.0:
+		climb.recovery = 0.0
+	if not on_dry_ground and vault.recovery > 0.0:
 		vault.reset()
 	response.pose(gait, self, model, attention, delta, moisture.hair_water())
 	if stand.active and grounded:
@@ -707,6 +765,51 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if grounded:
 			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
 	previous_speed = speed
+	update_breath(delta, false, 0.0)
+
+
+func try_climb(direction: Vector3) -> bool:
+	var airborne := jump.state == JumpMotion.State.AIR
+	var grounded := is_on_floor() and jump.state == JumpMotion.State.GROUND
+	if not (grounded or airborne) or crouching or stance > .001 or stand.active or (
+			climb.recovery > 0.0 or ground_balance.reaction != GroundBalance.Reaction.NONE):
+		return false
+	var approach := direction.slide(Vector3.UP)
+	if approach.length_squared() < .045:
+		approach = model.global_basis.z.slide(Vector3.UP)
+	if not climb.begin(self, ocean, approach.normalized(), airborne, response.stamina):
+		return false
+	climb_window = 0.0
+	jump.reset()
+	wading.reset()
+	ground_balance.reset()
+	slopes.reset()
+	foot_support.reset()
+	vault.reset()
+	traction = Vector3.ZERO
+	previous_speed = 0.0
+	yaw_rate = 0.0
+	response.sampled = false
+	return true
+
+
+func step_climb(delta: float, direction: Vector3, command: int) -> void:
+	desired_yaw = atan2(climb.supports.heading.x, climb.supports.heading.z)
+	model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-12.0 * delta))
+	var outcome := climb.update(delta, self, direction, command, response.stamina)
+	if outcome == ClimbMotion.Result.RELEASE:
+		# Retoma somente a gravidade e a aterrissagem do salto existente.
+		velocity = Vector3(0.0, minf(0.0, velocity.y), 0.0)
+		jump.enter(JumpMotion.State.FALL, jump.fall, .29)
+	else:
+		climb.pose(delta, response.stamina)
+		response.stamina = maxf(0.0, response.stamina - climb.effort(delta))
+		if outcome == ClimbMotion.Result.GROUND:
+			climb.finish_ground()
+			foot_support.reset()
+			velocity = Vector3.DOWN * .19
+			gait.step_phase = .08
+			move_begun = false
 	update_breath(delta, false, 0.0)
 
 

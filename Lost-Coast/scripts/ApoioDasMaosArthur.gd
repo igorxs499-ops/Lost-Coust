@@ -268,7 +268,8 @@ func lift_left_hand(height: float) -> void:
 	solve(arm, hand.origin + Vector3(.045, 1.0, -.26) * height, 1., false)
 
 
-func solve(arm: Arm, target: Vector3, weight: float, pose_digits := true) -> void:
+func solve(arm: Arm, target: Vector3, weight: float, pose_digits := true,
+		elbow_hint := Vector3.ZERO) -> void:
 	var upper := rig.get_bone_global_pose(arm.upper)
 	var elbow := rig.get_bone_global_pose(arm.forearm).origin
 	var hand := rig.get_bone_global_pose(arm.hand)
@@ -281,7 +282,7 @@ func solve(arm: Arm, target: Vector3, weight: float, pose_digits := true) -> voi
 	var knee := rig.get_bone_global_pose(arm.knee).origin
 	var outward := smoothstep(.255, .35, -knee.x)
 	var pole := Vector3(.46, 0., -.70) if arm.side > 0.0 else Vector3(-.66, -.73, lerpf(-1.10, -1.52, outward))
-	var guide := pole.slide(axis).normalized()
+	var guide := (pole if elbow_hint.is_zero_approx() else elbow_hint).slide(axis).normalized()
 	var along := (arm.upper_length ** 2 - arm.forearm_length ** 2 + reach ** 2) / (2.0 * reach)
 	var bend := sqrt(maxf(0.0, arm.upper_length ** 2 - along ** 2))
 	var elbow_center := upper.origin + axis * along
