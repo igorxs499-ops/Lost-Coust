@@ -7,6 +7,7 @@ const SwimIdle := preload("res://scripts/RepousoAquatico.gd")
 const SwimForward := preload("res://scripts/NadoDeSuperficie.gd")
 const SwimUnderwater := preload("res://scripts/NadoSubaquatico.gd")
 const Dive := preload("res://scripts/MergulhoArthur.gd")
+const OceanCurrent := preload("res://scripts/CorrentesMaritimas.gd")
 const SURFACE_DRAFT := .82
 const SPEED := 3.10
 const VERTICAL_SPEED := 2.75
@@ -40,6 +41,9 @@ var return_age := -1.
 var return_land_mix := 0.
 var unattended_time := 0.0
 var automatic_lift := 0.0
+var current_drift := Vector3.ZERO
+var current_load := 0.0
+var current_lean := 0.0
 var land_mix: float:
 	get:
 		if exiting:
@@ -86,6 +90,7 @@ func begin(submersion: float, from_stance: bool, speed: float) -> void:
 	dive_button = false
 	unattended_time = 0.0
 	automatic_lift = 0.0
+	clear_current()
 	entry_age = -1.
 	if exiting:
 		return_land_mix = land_mix
@@ -243,7 +248,7 @@ func blend_entry_pose(delta: float) -> void:
 
 func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		water_level: float, floor_y: float, map_limit: float, wave_speed: float, local_surface: float,
-		power := 1.0) -> void:
+		power := 1.0, flow := Vector3.ZERO) -> void:
 	var largest_draft := maxf(SURFACE_DRAFT, water_level - floor_y - .065)
 	var down := lift < -.22
 	var pressed := (down and not dive_button) or dive.requested
@@ -282,14 +287,24 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	if dive.powered:
 		lift = 0.0
 	var floating := surface_response()
-	var horizontal := actor.velocity.slide(Vector3.UP)
+	# The swim controllers work in the moving water's frame of reference.
+	var relative_velocity := actor.velocity - current_drift
+	current_drift = current_drift.move_toward(flow * (1.0 - land_mix), .46 * delta)
+	var horizontal := relative_velocity.slide(Vector3.UP)
+	var target_load := OceanCurrent.opposition(direction, current_drift) * (1.0 - land_mix) if not dive.active else 0.0
+	current_load = lerpf(current_load, target_load, 1.0 - exp(-4.0 * delta))
+	var yaw: float = actor.model.rotation.y
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var cross_flow := current_drift.dot(right) * smoothstep(.08, .65, direction.length())
+	current_lean = lerpf(current_lean, clampf(-.10 * cross_flow, -.065, .065), 1.0 - exp(-4.0 * delta))
+	var propulsion_power := power * (1.0 - .12 * current_load)
 	var momentum := horizontal
 	var still := 1. - smoothstep(.08, .53, horizontal.length())
 	var at_surface := 1. - smoothstep(.045, .22, draft - SURFACE_DRAFT)
 	var resting := direction.length_squared() < .012 and absf(lift) < .12 and not entering and return_age < 0.
 	idle.advance(delta, still * at_surface if resting else 0.)
 	var stroke_surface := at_surface * (1.0 - smoothstep(.10, .48, -lift)) if not entering and return_age < 0. else 0.
-	var propulsion := forward.drive(delta, direction, horizontal, stroke_surface, actor.model.rotation.y, power)
+	var propulsion := forward.drive(delta, direction, horizontal, stroke_surface, actor.model.rotation.y, propulsion_power)
 	idle_waterline = lerpf(water_level, local_surface, .42)
 	var face_offset := rig.to_global(rig.get_bone_global_pose(gait.head).origin).y - actor.global_position.y + .105
 	var freeboard_draft := clampf(face_offset - .115, .69, .95)
@@ -324,7 +339,8 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	var swim_speed := SPEED
 	if entering:
 		swim_speed = lerpf(clampf(entry_speed, .48, SPEED), SPEED, smoothstep(0., .69, entry_age))
-	horizontal = horizontal.move_toward(direction * swim_speed * power, (5.4 if not direction.is_zero_approx() else 5.8) * delta)
+	horizontal = horizontal.move_toward(direction * swim_speed * propulsion_power,
+			(5.4 if not direction.is_zero_approx() else 5.8) * delta)
 	horizontal = horizontal.lerp(propulsion, stroke_surface)
 	if dive.powered:
 		var powered := smoothstep(.13, .42, dive.elapsed)
@@ -342,22 +358,45 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 		var handoff := 1.0 - maxf(dive.weight, dive.arm_weight)
 		var swim_mix := maxf(depth_mix, submerged_body) * handoff * (1.0 - land_mix)
 		var motion := underwater.drive(delta, swim_mix, direction, lift, desired_vertical,
-				actor.velocity, actor.model.rotation.y, power)
+				relative_velocity, actor.model.rotation.y, propulsion_power)
 		horizontal = horizontal.lerp(motion.slide(Vector3.UP), underwater.weight)
 		vertical = lerpf(vertical, motion.y, underwater.weight * smoothstep(.13, .60, actual_depth))
 	var current := actor.global_position
 	var edge := map_limit - EDGE_MARGIN
-	var next := (current + horizontal * delta).clamp(Vector3(-edge, -INF, -edge), Vector3(edge, INF, edge))
+	var travel := horizontal + current_drift
+	if not current_drift.is_zero_approx():
+		travel = travel.limit_length(SPEED)
+	var next := (current + travel * delta).clamp(Vector3(-edge, -INF, -edge), Vector3(edge, INF, edge))
 	actor.velocity.x = (next.x - current.x) / delta
 	actor.velocity.z = (next.z - current.z) / delta
 	actor.velocity.y = vertical
 	actor.move_and_slide()
+	# Don't feed a blocked current component back as a false swim stroke.
+	for i in actor.get_slide_collision_count():
+		var normal := actor.get_slide_collision(i).get_normal().slide(Vector3.UP).normalized()
+		if current_drift.dot(normal) < 0.0:
+			current_drift = current_drift.slide(normal)
+	if absf(next.x) >= edge and next.x * current_drift.x > 0.0:
+		current_drift.x = 0.0
+	if absf(next.z) >= edge and next.z * current_drift.z > 0.0:
+		current_drift.z = 0.0
 
 
-func drift_unconscious(delta: float, actor: CharacterBody3D, water_level: float) -> bool:
+func clear_current() -> void:
+	current_drift = Vector3.ZERO
+	current_load = 0.0
+	current_lean = 0.0
+
+
+func drift_unconscious(delta: float, actor: CharacterBody3D, water_level: float,
+		flow := Vector3.ZERO, map_limit := INF) -> bool:
 	const FLOAT_DRAFT := .53
 	var error := water_level - FLOAT_DRAFT - actor.global_position.y
-	var drift := actor.velocity.slide(Vector3.UP) * exp(-2.2 * delta)
+	var drift := actor.velocity.slide(Vector3.UP).lerp(flow, 1.0 - exp(-2.2 * delta))
+	var edge := map_limit - EDGE_MARGIN
+	var position := actor.global_position
+	var next := (position + drift * delta).clamp(Vector3(-edge, -INF, -edge), Vector3(edge, INF, edge))
+	drift = (next - position) / delta
 	var rise := clampf(error * 2.7, -.67, 1.45)
 	actor.velocity = drift + Vector3.UP * move_toward(actor.velocity.y, rise, 2.4 * delta)
 	actor.move_and_slide()

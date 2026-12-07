@@ -27,7 +27,10 @@ func restore(rig: Skeleton3D) -> void:
 func pose(delta: float, swim: Swim, breath: Breath, swimming: bool) -> void:
 	var struggle := breath.distress if swimming else 0.0
 	var pant := breath.gasp if breath.breathing else 0.0
-	if maxf(pant, struggle) < .005:
+	var flow_blend := 1.0 - maxf(swim.dive.weight, swim.land_mix) if swimming else 0.0
+	var lean := swim.current_lean * flow_blend
+	var brace := swim.current_load * flow_blend
+	if maxf(pant, struggle) < .005 and absf(lean) < .002 and brace < .005:
 		clock = 0.0
 		return
 	clock = fposmod(clock + delta * lerpf(4.1, 6.8, maxf(struggle, pant)), TAU)
@@ -36,9 +39,9 @@ func pose(delta: float, swim: Swim, breath: Breath, swimming: bool) -> void:
 		base_rotations[i] = rig.get_bone_pose_rotation(joints[i])
 	applied = true
 	var inhale := .5 + .5 * sin(clock)
-	var chest := sin(clock) * .028 * pant - .13 * struggle * inhale
-	swim.turn(swim.gait.spine, Basis(Vector3.RIGHT, chest * .55))
-	swim.turn(swim.gait.chest, Basis(Vector3.RIGHT, chest))
+	var chest := sin(clock) * .028 * pant - .13 * struggle * inhale + .052 * brace
+	swim.turn(swim.gait.spine, Basis(Vector3.RIGHT, chest * .55) * Basis(Vector3.BACK, lean * .58))
+	swim.turn(swim.gait.chest, Basis(Vector3.RIGHT, chest) * Basis(Vector3.BACK, lean * .42))
 	swim.turn(swim.gait.head, Basis(Vector3.RIGHT, -.14 * struggle - .026 * pant * inhale))
 	if struggle <= .005:
 		return

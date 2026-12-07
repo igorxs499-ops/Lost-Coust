@@ -9,6 +9,7 @@ const Ocean:= preload("res://scripts/Ocean.gd")
 const WaterReflection := preload("res://scripts/ReflexoCosteiro.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
 const Reefs := preload("res://scripts/Recifes.gd")
+const Driftwood := preload("res://scripts/MadeiraADeriva.gd")
 const Planting:= preload("res://scripts/VegetacaoCosta.gd")
 const FreeCamera:= preload("res://scripts/CameraExploracao.gd")
 const PLAYABLE_ARTHUR := preload("res://scenes/ArthurJogavel.tscn")
@@ -317,6 +318,13 @@ func build_coast() -> void :
 	vegetation.name = "VegetacaoCosteira"
 	$Paisagem.add_child(vegetation)
 	vegetation.setup(beach, camera)
+	for i in 2:
+		var wood := Driftwood.new()
+		wood.name = "MadeiraADeriva%d" % (i + 1)
+		var x := -22.0 + i * 9.0
+		var point := Vector2(x, Beach.shore_offset(x) - 21.0 - i * 8.0)
+		wood.setup(ocean, beach, point, .78 + i * 1.4, 1.36 - i * .31)
+		$Paisagem.add_child(wood)
 
 func panel(color: Color, edge: Color) -> StyleBoxFlat:
 	var box:= StyleBoxFlat.new()
