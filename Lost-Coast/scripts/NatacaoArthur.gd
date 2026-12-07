@@ -38,6 +38,8 @@ var entry_weights := PackedFloat32Array()
 var exit_age := -1.
 var return_age := -1.
 var return_land_mix := 0.
+var unattended_time := 0.0
+var automatic_lift := 0.0
 var land_mix: float:
 	get:
 		if exiting:
@@ -82,6 +84,8 @@ func begin(submersion: float, from_stance: bool, speed: float) -> void:
 	underwater.reset()
 	dive.reset()
 	dive_button = false
+	unattended_time = 0.0
+	automatic_lift = 0.0
 	entry_age = -1.
 	if exiting:
 		return_land_mix = land_mix
@@ -257,6 +261,18 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	dive.advance(delta, lift > .22 or obstructed)
 	if obstructed:
 		dive.denied = 1.1
+	var can_float := not dive.active and not entering and return_age < 0.0
+	var controls_idle := direction.length_squared() < .0144 and absf(lift) < .12
+	unattended_time = unattended_time + delta if can_float and controls_idle else 0.0
+	if controls_idle:
+		var float_goal := .40 * smoothstep(0.0, .34, draft - SURFACE_DRAFT) if unattended_time >= .60 else 0.0
+		if unattended_time >= .60 and draft > SURFACE_DRAFT + .015:
+			float_goal = maxf(float_goal, .12)
+		automatic_lift = move_toward(automatic_lift, float_goal, 1.25 * delta)
+		if can_float:
+			lift += automatic_lift
+	else:
+		automatic_lift = 0.0
 	if dive.powered:
 		draft = minf(largest_draft, maxf(draft, dive.depth_target()))
 	elif near_surface and lift < 0.0 and (not dive.active or dive.cancelled):
@@ -336,6 +352,16 @@ func move(delta: float, actor: CharacterBody3D, direction: Vector3, lift: float,
 	actor.velocity.z = (next.z - current.z) / delta
 	actor.velocity.y = vertical
 	actor.move_and_slide()
+
+
+func drift_unconscious(delta: float, actor: CharacterBody3D, water_level: float) -> bool:
+	const FLOAT_DRAFT := .53
+	var error := water_level - FLOAT_DRAFT - actor.global_position.y
+	var drift := actor.velocity.slide(Vector3.UP) * exp(-2.2 * delta)
+	var rise := clampf(error * 2.7, -.67, 1.45)
+	actor.velocity = drift + Vector3.UP * move_toward(actor.velocity.y, rise, 2.4 * delta)
+	actor.move_and_slide()
+	return absf(water_level - FLOAT_DRAFT - actor.global_position.y) <= .15
 
 
 func surface_response() -> float:

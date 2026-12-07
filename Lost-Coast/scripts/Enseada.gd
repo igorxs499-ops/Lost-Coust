@@ -9,7 +9,6 @@ const Ocean:= preload("res://scripts/Ocean.gd")
 const WaterReflection := preload("res://scripts/ReflexoCosteiro.gd")
 const Seabed := preload("res://scripts/FundoDoMar.gd")
 const Reefs := preload("res://scripts/Recifes.gd")
-const SwimExits := preload("res://scripts/ApoiosDaEnseada.gd")
 const Planting:= preload("res://scripts/VegetacaoCosta.gd")
 const FreeCamera:= preload("res://scripts/CameraExploracao.gd")
 const PLAYABLE_ARTHUR := preload("res://scenes/ArthurJogavel.tscn")
@@ -26,7 +25,6 @@ const RAIN_AUDIO := preload("res://camp/assets/chuva-costa.ogg")
 const Wreck := preload("res://camp/scenes/Derelict.tscn")
 var station: Node3D
 var wreck: Node3D
-var survivor: Node3D
 var hud: Control
 var rain: GPUParticles3D
 var rain_streak: QuadMesh
@@ -123,19 +121,12 @@ func _ready() -> void :
 	add_child(water_audio)
 	rain_audio.bus = water_audio.ambience_bus
 	add_child(rain_audio)
-	survivor = preload("res://camp/scenes/CharacterPreview.tscn").instantiate()
-	var point := Vector2(-3, Beach.shore_offset(-3) + 9)
-	survivor.name = "Sobrevivente"
-	add_child(survivor)
-	survivor.position = Vector3(point.x, beach.surface(point), point.y)
-	survivor.apply_profile(LobbyProfile.read())
 	var wreck_site := Vector2(-16.0, Beach.shore_offset(-16.0) + 4.6)
 	wreck = Wreck.instantiate()
 	add_child(wreck)
 	wreck.position = Vector3(wreck_site.x, beach.surface(wreck_site) - .018, wreck_site.y)
 	wreck.rotation.y = 1.04
 	wreck.ground_luggage(beach.surface)
-	arthur.attention.people = survivor
 	arthur.attention.wreck = wreck
 	lightning.struck.connect(arthur.attention.notice_strike)
 	runoff.name = "Escoamento"
@@ -322,10 +313,6 @@ func grid_axis(first: float, last: float, step: float) -> PackedFloat32Array:
 	return axis
 
 func build_coast() -> void :
-	var exits := SwimExits.new()
-	exits.name = "ApoiosDaEnseada"
-	$Paisagem.add_child(exits)
-	exits.setup(beach)
 	vegetation = Planting.new()
 	vegetation.name = "VegetacaoCosteira"
 	$Paisagem.add_child(vegetation)
@@ -453,7 +440,7 @@ func open_station() -> void:
 	add_child(station)
 	station.set_input_suspended(developer.is_open())
 
-func resume_exploration(view: Transform3D, data: Dictionary) -> void:
+func resume_exploration(view: Transform3D, _data: Dictionary) -> void:
 	var old_station := station
 	station = null
 	old_station.queue_free()
@@ -465,7 +452,6 @@ func resume_exploration(view: Transform3D, data: Dictionary) -> void:
 	far_view = false
 	explorer.set_active(true, false, true)
 	mark_view("explore")
-	survivor.apply_profile(data)
 	refresh_instruction()
 
 func start_exploring() -> void :
@@ -518,7 +504,6 @@ func developer_profile() -> Dictionary:
 func set_developer_item(key: String, index: int) -> bool:
 	var data := developer_profile()
 	data[key] = index
-	survivor.apply_profile(data)
 	if is_instance_valid(station):
 		station.profile = data
 		return station.save_profile()

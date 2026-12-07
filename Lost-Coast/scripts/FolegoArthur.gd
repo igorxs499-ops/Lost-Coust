@@ -5,7 +5,8 @@ const REST_AIR_PER_SECOND := MAX_POINTS / 60.0
 const SWIM_AIR_PER_SECOND := MAX_POINTS / 40.0
 const RECOVERY_PER_SECOND := MAX_POINTS / 8.0
 const DROWNING_DAMAGE := 5.0
-const RESCUE_DELAY := 2.6
+const RESCUE_DELAY := 1.1
+const RESCUE_TIMEOUT := 12.0
 const WATER_MARGIN := .009
 
 var oxygen := MAX_POINTS
@@ -14,7 +15,6 @@ var health := MAX_POINTS
 var breathing := true
 var gasp := 0.0
 var distress := 0.0
-var limp := 0.0
 var unconscious_time := 0.0
 var airway_transition := 0.0
 var dry_time := 0.0
@@ -34,7 +34,6 @@ func update(delta: float, swimming: bool, effort: float) -> void:
 	if health <= 0.0:
 		unconscious_time += delta
 		distress = move_toward(distress, 0.0, delta * .72)
-		limp = move_toward(limp, 1.0, delta * 1.9)
 		return
 
 	var demand := clampf(effort, 0.0, 1.0) if swimming else 0.0
@@ -79,7 +78,6 @@ func reset() -> void:
 	breathing = true
 	gasp = 0.0
 	distress = 0.0
-	limp = 0.0
 	unconscious_time = 0.0
 	airway_transition = 0.0
 	dry_time = 0.0

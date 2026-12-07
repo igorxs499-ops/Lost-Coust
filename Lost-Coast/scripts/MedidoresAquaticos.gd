@@ -67,4 +67,4 @@ func update(breath: Breath, swimming: bool) -> void:
 	air_bar.modulate = Color(1., .55, .45) if breath.oxygen <= 15.0 else Color.WHITE
 	status.visible = breath.health <= 0.0 or (not breath.breathing and breath.oxygen <= 12.0)
 	if status.visible:
-		status.text = "Voltando à praia…" if breath.health <= 0.0 else "Suba para respirar"
+		status.text = "Arthur perdeu a consciência" if breath.health <= 0.0 else "Suba para respirar"

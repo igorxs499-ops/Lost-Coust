@@ -3,7 +3,7 @@ extends Node3D
 const Beach := preload("res://scripts/Beach.gd")
 const Ocean := preload("res://scripts/Ocean.gd")
 
-# Two shore features placed on the existing seabed, where Arthur is swimming.
+# Fixtures for climbing regression tests on the existing seabed.
 func setup(beach: Beach) -> void:
 	var rock := site(beach, -21.0, 1.52)
 	var deck := site(beach, -15.0, 1.60)

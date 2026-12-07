@@ -67,6 +67,21 @@ func check_scene() -> void:
 		actor.step(DT, Vector3.ZERO)
 	check(actor.swimmer.active and actor.breath.breathing and actor.breath.oxygen > 96.0,
 			"cena: recupera oxigênio flutuando na onda")
+	actor.global_position = Vector3(point.x, actor.water_level(point) - 3.4, point.y)
+	actor.enter_water(3.4)
+	for i in 74:
+		await physics_frame
+		actor.step(DT, Vector3.ZERO)
+	check(actor.swimmer.automatic_lift > .29 and actor.get_real_velocity().y > .35
+			and actor.swimmer.underwater.stroke_blend > .12, "cena: sobe e dá braçadas ao soltar os controles")
+	await physics_frame
+	actor.step(DT, Vector3.ZERO, -1.0)
+	check(actor.swimmer.automatic_lift == 0.0, "cena: comando manual cancela a subida")
+	for i in 225:
+		await physics_frame
+		actor.step(DT, Vector3.ZERO)
+	check(actor.swimmer.active and actor.breath.breathing and actor.swimmer.draft < 1.0,
+			"cena: a subida automática termina em repouso na superfície")
 	actor.global_position = Vector3(point.x, actor.water_level(point) - 2.0, point.y)
 	actor.enter_water(2.0)
 	for i in 24:
@@ -76,20 +91,35 @@ func check_scene() -> void:
 			"cena: a boca e o nariz no rig ficam sob a onda")
 	actor.breath.oxygen = .2
 	actor.breath.health = 1.0
-	for i in 52:
+	for i in 45:
 		await physics_frame
-		actor.step(DT, Vector3.ZERO)
-	check(actor.breath.health == 0.0 and actor.water_effort.applied and actor.breath.limp > .2,
-			"cena: perde saúde e entra na animação de afogamento")
+		actor.step(DT, Vector3.ZERO, -1.0)
+		if actor.breath.health <= 0.0:
+			break
+	var collapse_y := actor.global_position.y
+	for i in 85:
+		await physics_frame
+		actor.step(DT, Vector3.ZERO, -1.0)
+	check(actor.breath.health == 0.0 and actor.breath.unconscious_time > .85
+			and actor.global_position.y > collapse_y + .25,
+			"cena: perde saúde e sobe sem propulsão mesmo com o botão de mergulho pressionado")
+	var spine := actor.skeleton.get_bone_global_pose(actor.gait.spine).basis
+	var chest := actor.skeleton.get_bone_global_pose(actor.gait.chest).basis
+	check(spine.y.angle_to(chest.y) > .17, "cena: o tronco fica curvado durante a subida passiva")
 	scene.explorer.water_meters.update(actor.breath, true)
 	check(scene.explorer.water_meters.visible and scene.explorer.water_meters.health_bar.value == 0.0,
 			"cena: HUD mostra o estado de saúde")
 	scene.water_audio.update(.25, 1.0, actor.breath, true)
 	check(scene.water_audio.low_pass.cutoff_hz < 8000.0 and scene.water_audio.water.playing,
 			"cena: câmera submersa aciona filtro e som da água")
-	for i in 170:
+	var exposed := false
+	for i in 420:
 		await physics_frame
 		actor.step(DT, Vector3.ZERO)
+		exposed = exposed or actor.passive_float_time > .4
+		if actor.breath.health == 100.0:
+			break
+	check(exposed, "cena: Arthur flutua antes de retornar à praia")
 	check(not actor.swimmer.active and actor.breath.health == 100.0 and actor.breath.oxygen == 100.0
 			and actor.global_position.distance_to(actor.spawn) < .35, "cena: volta à praia com saúde e fôlego")
 
