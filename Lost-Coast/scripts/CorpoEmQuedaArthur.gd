@@ -122,6 +122,20 @@ func pose(delta: float, fall: Fall, actor: CharacterBody3D, gravity: float, stan
 			aim(neck, gait.head, normal.slerp(direction, minf(1.0, .29 / angle) * physics_weight * weight))
 
 
+func ground_follow(delta: float, actor: CharacterBody3D, gravity: float, weight: float) -> void:
+	if weight <= .001:
+		return
+	var space := actor.get_world_3d().direct_space_state
+	var world := rig.global_transform
+	for index in 2:
+		var arm := hands.arms[index]
+		var foot := feet.feet[index]
+		solve_limb(space, world, arm.upper, arm.forearm, arm.hand, masses[index],
+				actor.velocity, delta, gravity, weight, true)
+		solve_limb(space, world, foot.thigh, foot.shin, foot.ankle, masses[2 + index],
+				actor.velocity, delta, gravity, weight, false)
+
+
 func rotate(bone: int, axis: Vector3, angle: float) -> void:
 	if bone < 0:
 		return

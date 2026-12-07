@@ -29,6 +29,12 @@ var last_impact_speed := 0.0
 var last_surface := Surface.SOIL
 var last_damage := 0.0
 var recent_contacts: Dictionary[RID, float] = {}
+var floor_hit := false
+var floor_normal := Vector3.UP
+var floor_point := Vector3.ZERO
+var floor_speed := 0.0
+var floor_travel := Vector3.ZERO
+var floor_surface := Surface.SOIL
 
 
 func reset() -> void:
@@ -47,6 +53,7 @@ func reset() -> void:
 	last_impact_height = 0.0
 	last_impact_speed = 0.0
 	last_surface = Surface.SOIL
+	floor_hit = false
 	recent_contacts.clear()
 
 
@@ -69,6 +76,7 @@ func set_travel(incoming: Vector3) -> void:
 func observe(delta: float, actor: CharacterBody3D, from: Vector3, incoming: Vector3,
 		grounded_before: bool, launched: bool, source: Cause, beach: Beach, ocean: Ocean,
 		health: Breath, gravity: float) -> void:
+	floor_hit = false
 	var landed := actor.is_on_floor()
 	if launched or (not active and not landed):
 		begin(Cause.JUMP if launched else source, from.y, incoming)
@@ -109,14 +117,18 @@ func observe(delta: float, actor: CharacterBody3D, from: Vector3, incoming: Vect
 		var closing := maxf(0.0, -relative.dot(normal))
 		var is_floor := landed and normal.dot(actor.up_direction) >= cos(actor.floor_max_angle) - .001
 		if is_floor:
+			floor_hit = not grounded_before and age > .035
+			floor_normal = normal
+			floor_point = contact.get_position()
+			floor_speed = minf(closing, maxf(0.0, -relative.y) + 1.5)
+			floor_travel = relative.slide(normal)
+			floor_surface = surface_at(contact.get_collider(), beach, floor_point, normal)
 			var drop := height
 			if cause == Cause.JUMP and point.y >= takeoff_y - SAFE_HEIGHT:
 				drop = 0.0
-			var impact_point := contact.get_position()
-			if drop > SAFE_HEIGHT and (not water_contact or depth_at(ocean, impact_point) < 1.18):
+			if drop > SAFE_HEIGHT and (not water_contact or depth_at(ocean, floor_point) < 1.18):
 				var load := cushion * (.58 if water_contact else 1.0)
-				apply_impact(health, minf(closing, maxf(0.0, -relative.y) + 1.5), drop,
-						surface_at(contact.get_collider(), beach, impact_point, normal), load, gravity)
+				apply_impact(health, floor_speed, drop, floor_surface, load, gravity)
 			break
 		if height > SAFE_HEIGHT and closing >= 3.25 and age >= float(recent_contacts.get(contact.get_collider_rid(), 0.0)):
 			recent_contacts[contact.get_collider_rid()] = age + .24

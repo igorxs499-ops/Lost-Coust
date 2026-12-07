@@ -12,6 +12,7 @@ const FootSupport := preload("res://scripts/ApoioDosPes.gd")
 const JumpMotion := preload("res://scripts/SaltoArthur.gd")
 const FallMotion := preload("res://scripts/QuedaArthur.gd")
 const FallBody := preload("res://scripts/CorpoEmQuedaArthur.gd")
+const LandingMotion := preload("res://scripts/AterrissagemArthur.gd")
 const Attention := preload("res://scripts/AtencaoArthur.gd")
 const StandMotion := preload("res://scripts/LevantarArthur.gd")
 const Response := preload("res://scripts/RespostaCorporal.gd")
@@ -77,6 +78,8 @@ var gait: Gait
 var jump: JumpMotion
 var fall := FallMotion.new()
 var fall_body: FallBody
+var landing: LandingMotion
+var landing_capsule_handoff := false
 var foot_support: FootSupport
 var stand: StandMotion
 var move_begun := false
@@ -102,6 +105,7 @@ func _ready() -> void:
 	climb = ClimbMotion.new(gait, foot_support, stealth.hands)
 	jump = JumpMotion.new(gait, self)
 	fall_body = FallBody.new(gait, foot_support, stealth.hands, self)
+	landing = LandingMotion.new(gait, foot_support, stealth.hands, fall_body, self)
 	wading = Wading.new(gait, foot_support)
 	stand = StandMotion.new(gait, foot_support, stealth.hands)
 	response = Response.new(skeleton)
@@ -151,6 +155,10 @@ func set_controlled(controlled: bool) -> void:
 		jump.reset()
 		fall.reset()
 		fall_body.reset()
+		if landing.active or landing_capsule_handoff:
+			resize_water_capsule(STANDING_HEIGHT)
+		landing_capsule_handoff = false
+		landing.clear()
 		velocity = Vector3.ZERO
 		pace = 0
 		traction = Vector3.ZERO
@@ -169,6 +177,8 @@ func set_controlled(controlled: bool) -> void:
 
 
 func request_jump() -> void:
+	if landing.active:
+		return
 	if climb.active:
 		climb_command = 1
 		return
@@ -177,11 +187,15 @@ func request_jump() -> void:
 
 
 func request_vault() -> void:
+	if landing.active:
+		return
 	if not climb.active and not vault.active and not swimmer.active and not swimmer.exiting and not crouching:
 		vault_requested = true
 
 
 func request_climb() -> void:
+	if landing.active:
+		return
 	if climb.active:
 		climb_command = 1
 	elif not vault.active and not swimmer.active and not swimmer.exiting and not crouching:
@@ -211,6 +225,8 @@ func can_start_stand() -> bool:
 
 
 func toggle_crouch() -> void:
+	if landing.active:
+		return
 	if climb.active or vault.active or swimmer.active or swimmer.exiting or stand.active or (
 			jump.state != JumpMotion.State.GROUND or (not crouching and crouch_blocked_by_run())):
 		return
@@ -223,6 +239,8 @@ func toggle_crouch() -> void:
 
 
 func toggle_run() -> void:
+	if landing.active:
+		return
 	if climb.active or vault.active or swimmer.active or swimmer.exiting or crouching or stand.active:
 		return
 	pace = (pace + 1) % SPEEDS.size()
@@ -248,11 +266,20 @@ func adjust_stance(delta: float) -> void:
 			duration = maxf(duration, 1.40)
 		stance = move_toward(stance, target, delta / duration)
 	var height := lerpf(STANDING_HEIGHT, CROUCH_HEIGHT, smoothstep(0., 1., stance))
+	if landing_capsule_handoff:
+		var current := (capsule.shape as CapsuleShape3D).height
+		height = move_toward(current, height, delta * 2.3)
+		if height > current and not landing.fits(get_world_3d().direct_space_state, global_position, height):
+			return
+		landing_capsule_handoff = height < CROUCH_HEIGHT - .001
 	(capsule.shape as CapsuleShape3D).height = height
 	capsule.position.y = height * .5 + .001
 
 
 func eye_height() -> float:
+	if landing.active:
+		var eyes := skeleton.to_global(skeleton.get_bone_global_pose(gait.head) * Vector3(0.0, .11, .03))
+		return clampf(eyes.y - global_position.y, .30, 1.69)
 	if climb.active or climb.recovery > 0.0:
 		var eyes := skeleton.to_global(skeleton.get_bone_global_pose(gait.head) * Vector3(0.0, .11, .03))
 		return clampf(eyes.y - global_position.y, .45, 1.74)
@@ -261,6 +288,9 @@ func eye_height() -> float:
 
 
 func follow_height() -> float:
+	if landing.active:
+		var chest := skeleton.to_global(skeleton.get_bone_global_pose(gait.chest).origin)
+		return clampf(chest.y - global_position.y, .51, 1.33)
 	if climb.active or climb.recovery > 0.0:
 		var chest := skeleton.to_global(skeleton.get_bone_global_pose(gait.chest).origin)
 		return clampf(chest.y - global_position.y, .48, 1.37)
@@ -350,6 +380,10 @@ func dive_clearance(heading: Vector3, minimum: float) -> bool:
 
 
 func enter_water(submersion: float, from_stance := false) -> void:
+	if landing.active:
+		resize_water_capsule(STANDING_HEIGHT)
+	landing_capsule_handoff = false
+	landing.clear()
 	fall.transfer_to_water()
 	fall_body.reset()
 	floor_max_angle = ORIGINAL_FLOOR_ANGLE
@@ -408,7 +442,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	climb_command = 0
 	climb_window = maxf(0.0, climb_window - delta)
 	climb_poll = maxf(0.0, climb_poll - delta)
-	if breath.health <= 0.0 and not fall.active:
+	if breath.health <= 0.0 and not fall.active and not landing.active:
 		ground_balance.reset()
 		vault.reset()
 		clear_climb()
@@ -493,6 +527,12 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			update_breath(delta, true, 1.0 if swimmer.dive.powered else maxf(effort, swimmer.automatic_lift))
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
+	if landing.active:
+		if immersion <= Wading.MIN_WET:
+			step_ground_recovery(delta, direction)
+			return
+		landing_capsule_handoff = true
+		landing.clear()
 	if climb.active:
 		step_climb(delta, direction, climb_input)
 		return
@@ -514,7 +554,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			resize_water_capsule(height)
 	else:
 		adjust_stance(delta)
-	var goal_speed: float = SPEEDS[pace]
+	var goal_speed: float = SPEEDS[pace] * landing.mobility(delta)
 	var low := smoothstep(0., 1., stance)
 	var upright := not crouching and not stand.active and stance <= .001
 	var grounded_before := is_on_floor()
@@ -643,6 +683,20 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if column > Wading.MIN_WET:
 			ocean.foot_impact(landing, horizontal, column, Vector3.UP * incoming)
 	if not leaving_water:
+		var dry_contact := immersion <= Wading.MIN_WET and (
+				ocean == null or fall.depth_at(ocean, global_position) <= Wading.MIN_WET)
+		if upright and dry_contact and landing.begin(self, fall, model.global_basis.z,
+				response.stamina, breath.health):
+			jump.reset()
+			ground_balance.reset()
+			slopes.reset()
+			traction = Vector3.ZERO
+			yaw_rate = 0.0
+			response.sampled = false
+			landing_capsule_handoff = false
+			move_begun = true
+			walking = false
+			return
 		jump.after_move(delta, self, grounded_before, incoming, upright, GRAVITY, foot_support)
 
 	var recovery_floor := Ocean.LEVEL - 2.3 if ocean == null else beach.surface(Vector2(global_position.x, global_position.z)) - 3.0
@@ -654,6 +708,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		jump.reset()
 		fall.reset()
 		fall_body.reset()
+		landing.clear()
 		velocity = Vector3.ZERO
 		previous_speed = 0.
 		traction = Vector3.ZERO
@@ -790,6 +845,35 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	fall_body.pose(delta, fall, self, GRAVITY, low)
 	previous_speed = speed
 	if breath.health > 0.0 or not fall.active:
+		update_breath(delta, false, 0.0)
+
+
+func step_ground_recovery(delta: float, direction: Vector3) -> void:
+	landing.step(delta, self, direction, float(SPEEDS[pace]), GRAVITY)
+	resize_water_capsule(landing.head_height)
+	var before := global_position
+	move_and_slide()
+	if not is_on_floor():
+		landing_capsule_handoff = true
+		landing.clear()
+		fall.begin(FallMotion.Cause.EDGE, before.y, velocity)
+		jump.enter(JumpMotion.State.FALL, jump.fall, .29)
+		return
+	var speed := get_real_velocity().slide(Vector3.UP).length()
+	walking = speed > .12
+	gait.update(delta, before.distance_to(global_position), speed * smoothstep(.69, .99, landing.phase),
+			0., 0., (speed - previous_speed) / delta)
+	landing.pose(delta, self, GRAVITY)
+	previous_speed = speed
+	if landing.critical and landing.phase >= .53:
+		landing.finish()
+	elif landing.phase >= 1.0:
+		landing.finish()
+		response.stamina = maxf(0.0, response.stamina - .12 * landing.compression)
+		response.sampled = false
+		move_begun = walking
+		foot_support.reset()
+	if breath.health > 0.0:
 		update_breath(delta, false, 0.0)
 
 

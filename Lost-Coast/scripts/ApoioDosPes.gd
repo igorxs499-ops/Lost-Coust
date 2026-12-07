@@ -454,14 +454,14 @@ func orient(bone: int, basis: Basis) -> void:
 
 
 func solve(foot: Foot, target: Vector3, orientation: Basis, captured_run: float, deep_rest := 0.0, rest_knee := Vector3.ZERO,
-		crouch_delta := 0.0, knee_hint := Vector3.ZERO) -> void:
+		crouch_delta := 0.0, knee_hint := Vector3.ZERO, minimum_reach := .14) -> void:
 	var upper := skeleton.get_bone_global_pose(foot.thigh)
 	var lower := skeleton.get_bone_global_pose(foot.shin)
 	var ray := target - upper.origin
 	if ray.length_squared() < 0.00001:
 		return
 	var axis := ray.normalized()
-	var reach := clampf(ray.length(), 0.14, foot.thigh_length + foot.shin_length - REACH_MARGIN)
+	var reach := clampf(ray.length(), minimum_reach, foot.thigh_length + foot.shin_length - REACH_MARGIN)
 	# Ease into the extension limit under load while preserving the captured swing.
 	var max_reach := foot.thigh_length + foot.shin_length - REACH_MARGIN
 	var softness := .021
