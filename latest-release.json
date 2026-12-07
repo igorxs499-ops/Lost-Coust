@@ -1,20 +1,19 @@
 {
   "version": "2.07",
-  "revision": 127,
+  "revision": 128,
   "date": "2026-12-06",
   "apk": "https://lost-coast.wintryferry16.chatgpt.site/apk",
-  "bytes": 54297512,
-  "sha256": "a67d051e6034534e19698772de5c3b1989cbe44d61d0b786a44f42274c90df27",
-  "notes": "Arthur agora volta à superfície ao soltar os controles durante o mergulho.",
+  "bytes": 54306038,
+  "sha256": "8e17b785c08799aeab3e4eb0681cc2da8bbd801c43b773a8ddf584a25492e5b2",
+  "notes": "As correntes marítimas agora mudam conforme a região e o tempo na Enseada.",
   "changes": {
-    "fixes": [
-      "Removemos a plataforma, a pedra de teste e o personagem parado na ilha."
-    ],
+    "fixes": [],
     "additions": [
-      "Subida automática com braçadas leves. Volte a mexer nos controles para interrompê-la."
+      "Arthur e os pedaços de madeira flutuantes derivam com a água.",
+      "A direção e a força do fluxo variam gradualmente entre o raso, o canal e o mar aberto."
     ],
     "adjustments": [
-      "Ao perder a consciência, Arthur relaxa os braços, curva o tronco e flutua antes de voltar à praia."
+      "Nadar contra a corrente gasta mais resistência e exige um ajuste sutil do tronco. A favor da corrente, Arthur avança com mais facilidade."
     ]
   }
 }
