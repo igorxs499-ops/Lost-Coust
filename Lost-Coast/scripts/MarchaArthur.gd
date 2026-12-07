@@ -183,7 +183,11 @@ func update(delta: float, distance: float, speed: float, crouch: float, turn_rat
 	running = lerpf(running, run_target, 1.0 - exp(-delta * 8.5))
 	var blend_rate := 1.-exp(-delta*10.)
 	run_weight = lerpf(run_weight, maxf(smoothstep(WALK_SPEED + .04, RUN_SPEED, speed), water_run) * (1. - crouch), blend_rate)
-	stance_fraction = lerpf(WALK_SUPPORT, RUN_SUPPORT, run_weight) + .065 * slope_weight
+	# Em rampas fortes, libere o pé de trás antes que o desnível entre
+	# os dois apoios ultrapasse a extensão disponível das pernas.
+	var steep := smoothstep(.63, .99, slope_weight)
+	var extra_support := .065 * slope_weight * (1.0 - steep) - .079 * steep
+	stance_fraction = lerpf(WALK_SUPPORT, RUN_SUPPORT, run_weight) + extra_support
 	transition_weight = movement * smoothstep(.012, .33, run_weight) * (1. - smoothstep(.67, .988, run_weight)) if grounded_pace_change else 0.
 	banking = lerpf(banking, clampf(turn_rate * speed * .075, -0.34, 0.34), 1.0 - exp(-delta * 9.0))
 	effort = lerpf(effort, clampf(acceleration * .025, -0.14, 0.18), 1.0 - exp(-delta * 9.0))

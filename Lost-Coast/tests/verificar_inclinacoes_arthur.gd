@@ -40,6 +40,7 @@ func run() -> void:
 	var descent := await scenario(34.0, Vector3.FORWARD)
 	var lateral := await scenario(34.0, Vector3.RIGHT)
 	var steep := await scenario(47.0, Vector3.BACK)
+	var limit := await scenario(50.0, Vector3.BACK)
 	var run_level := await scenario(0.0, Vector3.BACK, 1)
 	var run_hill := await scenario(28.0, Vector3.BACK, 1)
 	var crouch_level := await scenario(0.0, Vector3.BACK, 0, true)
@@ -48,8 +49,9 @@ func run() -> void:
 	check(is_zero_approx(level.weight) and is_zero_approx(mild.weight)
 		and is_equal_approx(mild.scale, 1.0), "0° a 10° preservam o ciclo e a cadência de base")
 	check(incline.speed < level.speed and climb.speed < incline.speed
-		and steep.speed < climb.speed and steep.speed > .25 and steep.grounded > .96,
-		"subidas reduzem a marcha progressivamente até 47°")
+		and steep.speed < climb.speed and limit.speed < steep.speed and limit.speed > .20
+		and steep.grounded > .96 and limit.grounded > .96,
+		"subidas reduzem a marcha progressivamente, inclusive a 50°")
 	check(descent.speed > climb.speed and descent.speed < level.speed
 		and lateral.speed > climb.speed and lateral.speed < level.speed,
 		"descida e travessia lateral recebem limites próprios")
@@ -67,7 +69,8 @@ func run() -> void:
 	check(climb.anchor_error < .025 and descent.anchor_error < .025 and crouch_hill.anchor_error < .035,
 		"os tornozelos acompanham os apoios plantados")
 	check(climb.clearance < .052 and descent.clearance < .052 and steep.clearance < .052
-		and lateral.clearance < .052 and run_hill.clearance < .080 and crouch_hill.clearance < .065,
+		and limit.clearance < .052 and lateral.clearance < .052
+		and run_hill.clearance < .080 and crouch_hill.clearance < .065,
 		"as solas se aproximam do terreno durante o apoio")
 	check(climb.knee > level.knee + .045 and descent.knee > level.knee + .045,
 		"joelhos flexionam sob carga na subida e na descida")
@@ -96,7 +99,7 @@ func run() -> void:
 		and largest_normal_change < deg_to_rad(8.0), "a entrada na rampa mistura a normal sem degrau na pose")
 	await clear_stage()
 
-	await build_stage(56.0, true)
+	await build_stage(51.0, true)
 	for tick in 140:
 		await tick_actor(Vector3.BACK)
 	check(actor.global_position.z < .24 and actor.global_position.y < LEVEL + .18,
