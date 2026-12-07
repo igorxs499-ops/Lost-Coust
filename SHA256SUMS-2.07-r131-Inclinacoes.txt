@@ -1,1 +1,1 @@
-61547e01c2536fffdb54372fe248e1221ffd438801bd84c999ce3689c9996f77  Lost-Coast-2.07-r131-Inclinacoes-ARM64.apk
+0d24367ca3eb779ec3c62906006d16ad49920ed85dcc9c54fa27776fb67a93c6  Lost-Coast-2.07-r131-Inclinacoes-ARM64.apk

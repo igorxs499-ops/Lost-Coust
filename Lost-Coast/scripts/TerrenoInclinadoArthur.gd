@@ -3,7 +3,8 @@ extends RefCounted
 
 const Gait := preload("res://scripts/MarchaArthur.gd")
 const MAX_ANGLE := deg_to_rad(50.0)
-const MIN_FLOOR_Y := cos(MAX_ANGLE)
+# Tolerância numérica para a normal retornada pela colisão no ângulo-limite.
+const MIN_FLOOR_Y := cos(MAX_ANGLE + .0001)
 const SAMPLE_INTERVAL := 1.0 / 16.0
 
 var normal := Vector3.UP
