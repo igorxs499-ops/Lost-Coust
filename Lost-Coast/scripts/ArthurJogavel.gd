@@ -46,6 +46,7 @@ var water_transition := WaterTransition.new()
 var water_ledge := WaterLedge.new()
 var breath := Breath.new()
 var water_effort := WaterEffort.new()
+var passive_float_time := 0.0
 var wet_exit_time := 0.0
 var exit_drop_interval := 0.0
 var last_water_support := 0.
@@ -236,7 +237,28 @@ func recover_on_shore() -> void:
 	reset_physics_interpolation()
 	resize_water_capsule(STANDING_HEIGHT)
 	breath.reset()
+	passive_float_time = 0.0
 	set_controlled(true)
+
+
+func step_unconscious(delta: float) -> void:
+	if swimmer.active and ocean != null:
+		if breath.unconscious_time == 0.0:
+			swimmer.capture_pose()
+			swimmer.dive.reset()
+			water_ledge.stop()
+		var point := Vector2(global_position.x, global_position.z)
+		var level := water_level(point)
+		water_transition.measure(delta, ocean, point, level, model.rotation.y)
+		var surface := lerpf(level, water_transition.surface_level, .7)
+		var floating := swimmer.drift_unconscious(delta, self, surface)
+		passive_float_time = passive_float_time + delta if floating else 0.0
+		breath.update(delta, true, 0.0)
+		water_effort.collapsed(swimmer, breath.unconscious_time, water_transition.wave_tilt)
+		if passive_float_time >= Breath.RESCUE_DELAY or breath.unconscious_time >= Breath.RESCUE_TIMEOUT:
+			recover_on_shore()
+	else:
+		recover_on_shore()
 
 
 func dive_clearance(heading: Vector3, minimum: float) -> bool:
@@ -294,14 +316,12 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 
 
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
-	water_effort.restore(skeleton)
-	if breath.unconscious_time >= Breath.RESCUE_DELAY:
-		recover_on_shore()
+	if breath.health <= 0.0:
+		# Capture the last visible pose with its effort layer before relaxing it.
+		water_effort.applied = false
+		step_unconscious(delta)
 		return
-	var conscious := breath.health > 0.0
-	if not conscious:
-		direction = Vector3.ZERO
-		water_axis = 0.0
+	water_effort.restore(skeleton)
 	var pressed_water_lift := water_axis > .25 and not held_water_lift
 	held_water_lift = water_axis > .25
 	if water_ledge.active:
@@ -334,7 +354,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			water_transition.reset()
 			last_water_support = 0.
 		if swimmer.active:
-			if conscious and water_ledge.ready_to_probe(delta, direction, water_axis, swimmer) and water_ledge.begin(
+			if water_ledge.ready_to_probe(delta, direction, water_axis, swimmer) and water_ledge.begin(
 					self, direction, water_transition.mean_level, swimmer, foot_support,
 					(capsule.shape as CapsuleShape3D).radius, STANDING_HEIGHT):
 				wet_exit_time = water_ledge.duration
@@ -349,9 +369,6 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 					velocity.y = 1.27
 			var legacy_level := lerpf(Ocean.LEVEL, level, .42)
 			var wave_level := lerpf(legacy_level, water_transition.surface_level, swimmer.surface_response())
-			if not conscious:
-				swimmer.dive.reset()
-				swimmer.draft += .45 * delta
 			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT,
 					water_transition.surface_speed, level, breath.power())
 			var horizontal_motion := get_real_velocity().slide(Vector3.UP)
@@ -370,7 +387,7 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			dive_effects(delta)
 			underwater_effects(delta)
 			var effort := maxf(direction.length(), absf(water_axis))
-			update_breath(delta, true, 1.0 if swimmer.dive.powered else effort)
+			update_breath(delta, true, 1.0 if swimmer.dive.powered else maxf(effort, swimmer.automatic_lift))
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:

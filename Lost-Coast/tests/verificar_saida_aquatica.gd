@@ -5,6 +5,7 @@ extends SceneTree
 const DT := 1.0 / 60.0
 const Ocean := preload("res://scripts/Ocean.gd")
 const Beach := preload("res://scripts/Beach.gd")
+const TestSupports := preload("res://tests/ApoiosDeTeste.gd")
 var coast: Node3D
 var actor: CharacterBody3D
 var failures := 0
@@ -21,7 +22,12 @@ func run() -> void:
 	coast.explorer.set_physics_process(false)
 	coast.weather.set_process(false)
 	actor = coast.arthur
-	var supports := coast.get_node("Paisagem/ApoiosDaEnseada")
+	check(not coast.has_node("Paisagem/ApoiosDaEnseada") and not coast.has_node("Sobrevivente"),
+			"enseada de produção sem suportes de teste nem personagem parado")
+	var supports := TestSupports.new()
+	coast.get_node("Paisagem").add_child(supports)
+	supports.setup(coast.beach)
+	await physics_frame
 	var rock: Node3D = supports.get_node("PedraDaMargem")
 	var deck: Node3D = supports.get_node("PlataformaDeMadeira")
 	await climb(rock, .94, false)

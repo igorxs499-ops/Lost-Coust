@@ -36,7 +36,6 @@ func configure(world: Node3D) -> void:
 	explorer = world.explorer
 	shapes["Barco naufragado"] = world.wreck
 	shapes["Mala"] = world.wreck.luggage
-	shapes["Sobrevivente"] = world.survivor
 	for label in shapes:
 		original_poses[label] = shapes[label].transform
 	opened_changed.connect(coast.set_developer_input)
