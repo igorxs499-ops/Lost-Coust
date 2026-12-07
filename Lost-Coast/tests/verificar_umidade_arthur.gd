@@ -37,9 +37,16 @@ func run() -> void:
 	water.configure(ocean, null, weather, daylight)
 	var base := water.mesh.get_active_material(0)
 	actor.position.y = Ocean.LEVEL - .37
+	var first_frame := 1.0 / 60.0
+	water.step(first_frame, true)
+	check(water.mesh.get_active_material(0) == water.wet_material
+		and water.wet_material.get_shader_parameter(&"water_present")
+		and is_equal_approx(water.wet_material.get_shader_parameter(&"water_middle").y, Ocean.LEVEL)
+		and water.moisture[BodyMoisture.Region.LEFT_SHIN] == 0.0,
+		"a faixa de contato aparece no primeiro quadro, antes da absorção")
 	water.step(DT, true)
 	check(water.moisture[BodyMoisture.Region.LEFT_SHIN] > 0.0
-		and water.moisture[BodyMoisture.Region.LEFT_SHIN] < .50, "absorção progressiva na canela")
+		and water.moisture[BodyMoisture.Region.LEFT_SHIN] < .80, "absorção progressiva na canela")
 	for frame in 24:
 		water.step(DT, true)
 	check(water.moisture[BodyMoisture.Region.LEFT_FOOT] > .90
@@ -48,6 +55,13 @@ func run() -> void:
 	check(water.mesh.get_active_material(0) == water.wet_material, "material molhado aplicado à malha do Arthur")
 	check(water.moisture[BodyMoisture.Region.LEFT_FOOT] > water.moisture[BodyMoisture.Region.LEFT_SHIN],
 		"contato parcial da onda produz umidades diferentes")
+
+	actor.position.y = Ocean.LEVEL + 1.0
+	water.step(first_frame, true)
+	check(not water.wet_material.get_shader_parameter(&"water_present")
+		and water.mesh.get_active_material(0) == water.wet_material,
+		"a marca retida continua após a onda recuar")
+	actor.position.y = Ocean.LEVEL - .37
 
 	ocean.sea = 1.0
 	var low := INF

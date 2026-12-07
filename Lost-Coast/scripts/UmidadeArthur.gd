@@ -6,6 +6,9 @@ const Beach := preload("res://scripts/Beach.gd")
 const Weather := preload("res://scripts/CoastWeather.gd")
 const DayCycle := preload("res://scripts/CoastDayCycle.gd")
 const WET_SHADER := preload("res://assets/personagem/ArthurMolhado.gdshader")
+const WET_ALBEDO := preload("res://assets/personagem/Arthur-AlbedoMolhado.webp")
+const PATCH_SPACING := .82
+const PATCH_OFFSETS := [-PATCH_SPACING, 0.0, PATCH_SPACING]
 const BODY_MAP := preload("res://assets/personagem/Arthur-MapaUmidade.png")
 const INTERVAL := 1.0 / 12.0
 
@@ -59,7 +62,7 @@ class WetLocks extends SkeletonModifier3D:
 		for index in locks:
 			var pose := rig.get_bone_global_pose(index)
 			var base := head_pose.affine_inverse() * pose.origin
-			var settle := Vector3(-base.x * .082, -.0025, -(base.z - .02) * .075)
+			var settle := Vector3(-base.x * .15, -.004, -(base.z - .02) * .135)
 			pose.origin += head_pose.basis * settle
 			rig.set_bone_global_pose(index, pose)
 
@@ -78,6 +81,9 @@ var bones := PackedInt32Array()
 var moisture := PackedFloat32Array()
 var submerged := PackedFloat32Array()
 var elapsed := 0.0
+var live_contact := false
+var retained_water := false
+var water_rows: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var exposure_elapsed := 0.4
 var direct_sun := 0.0
 var uncovered := true
@@ -103,6 +109,8 @@ func setup(rig: Skeleton3D, meshes: Array[MeshInstance3D], actor_rid: RID) -> vo
 	wet_material = ShaderMaterial.new()
 	wet_material.shader = WET_SHADER
 	wet_material.set_shader_parameter(&"base_color", dry.albedo_texture)
+	wet_material.set_shader_parameter(&"wet_color", WET_ALBEDO)
+	wet_material.set_shader_parameter(&"water_spacing", PATCH_SPACING)
 	wet_material.set_shader_parameter(&"finish_map", dry.roughness_texture)
 	wet_material.set_shader_parameter(&"body_map", BODY_MAP)
 	wet_material.set_shader_parameter(&"dry_specular", dry.metallic_specular)
@@ -143,8 +151,10 @@ func hair_water() -> float:
 func step(delta: float, exposed: bool) -> void:
 	if wet_material == null or ocean == null:
 		return
+	update_contact_patch(exposed)
 	elapsed += delta
 	if elapsed < INTERVAL:
+		select_material(live_contact or retained_water)
 		return
 	var dt := elapsed
 	elapsed = 0.0
@@ -168,12 +178,42 @@ func step(delta: float, exposed: bool) -> void:
 				contact += water_contact(pose * point)
 			contact /= float(probes[region].size())
 		submerged[region] = contact
-		var uptake := 2.9 if region < Region.LEFT_THIGH else 1.65
+		var uptake := 5.1 if region < Region.LEFT_THIGH else 4.2
 		var wetting: float = contact * uptake + rain * RAIN_EXPOSURE[region] * .2
 		var evaporation: float = DRY_RATES[region] * drying * (1.0 - contact) * (1.0 - rain * .87)
-		moisture[region] = evolve(moisture[region], wetting, evaporation, dt)
+		var absorption := evolve(moisture[region], wetting, evaporation, dt)
+		# Um contato breve deixa uma marca depois que a onda recua.
+		var imprint := .67 * smoothstep(.06, .9, contact)
+		moisture[region] = maxf(absorption, imprint)
 		wet = wet or moisture[region] > 0.0
+	retained_water = wet
 	update_material(wet)
+	select_material(live_contact or retained_water)
+
+
+func update_contact_patch(exposed: bool) -> void:
+	# Amostra a onda física ao redor da malha a cada passo da física.
+	# A interpolação no shader marca a linha de contato na superfície do tecido.
+	var origin := skeleton.global_position
+	var center := Vector2(origin.x, origin.z)
+	var highest := -INF
+	if exposed and origin.y < Ocean.LEVEL + 1.0:
+		for row in PATCH_OFFSETS.size():
+			for col in PATCH_OFFSETS.size():
+				var point := center + Vector2(PATCH_OFFSETS[col], PATCH_OFFSETS[row])
+				var surface := ocean.surface(point)
+				water_rows[row][col] = surface
+				if beach == null or surface > beach.surface(point) + .01:
+					highest = maxf(highest, surface)
+	var intersects_mesh := highest > origin.y - .055
+	if intersects_mesh:
+		wet_material.set_shader_parameter(&"water_center", center)
+		wet_material.set_shader_parameter(&"water_back", water_rows[0])
+		wet_material.set_shader_parameter(&"water_middle", water_rows[1])
+		wet_material.set_shader_parameter(&"water_front", water_rows[2])
+	if live_contact != intersects_mesh:
+		live_contact = intersects_mesh
+		wet_material.set_shader_parameter(&"water_present", live_contact)
 
 
 static func evolve(current: float, uptake: float, evaporation: float, dt: float) -> float:
@@ -216,9 +256,8 @@ func update_exposure(dt: float, exposed: bool) -> void:
 
 func update_material(wet: bool) -> void:
 	wet_locks.influence = hair_water()
-	if not wet:
-		if mesh.get_surface_override_material(0) == wet_material:
-			mesh.set_surface_override_material(0, dry_override)
+	# A secagem termina com uniformes zerados para o próximo contato.
+	if not wet and not live_contact and mesh.get_surface_override_material(0) != wet_material:
 		return
 	wet_material.set_shader_parameter(&"torso_head", Vector4(moisture[0], moisture[1], moisture[2], moisture[3]))
 	wet_material.set_shader_parameter(&"left_arm", triplet(Region.LEFT_UPPER_ARM))
@@ -228,8 +267,12 @@ func update_material(wet: bool) -> void:
 	wet_material.set_shader_parameter(&"air_exposure", Vector4(
 		1.0 - submerged[Region.CHEST], 1.0 - submerged[Region.FACE],
 		1.0 - submerged[Region.LEFT_FOREARM], 1.0 - submerged[Region.RIGHT_FOREARM]))
-	if mesh.get_surface_override_material(0) != wet_material:
-		mesh.set_surface_override_material(0, wet_material)
+
+
+func select_material(wet: bool) -> void:
+	var target := wet_material as Material if wet else dry_override
+	if mesh.get_surface_override_material(0) != target:
+		mesh.set_surface_override_material(0, target)
 
 
 func triplet(first: int) -> Vector3:
