@@ -30,7 +30,7 @@ func update_airway(delta: float, mouth_clearance: float, nose_clearance: float) 
 		airway_transition = 0.0
 
 
-func update(delta: float, swimming: bool, effort: float) -> void:
+func update(delta: float, swimming: bool, effort: float, current_load := 0.0) -> void:
 	if health <= 0.0:
 		unconscious_time += delta
 		distress = move_toward(distress, 0.0, delta * .72)
@@ -51,6 +51,8 @@ func update(delta: float, swimming: bool, effort: float) -> void:
 		stamina += lerpf(5.0, -1.85, demand) * delta
 	else:
 		stamina += 9.0 * delta
+	if swimming:
+		stamina -= 2.35 * current_load * delta
 	stamina = clampf(stamina, 0.0, MAX_POINTS)
 
 	var urgency := (1.0 - smoothstep(0.0, 14.0, oxygen)) if swimming and not breathing else 0.0

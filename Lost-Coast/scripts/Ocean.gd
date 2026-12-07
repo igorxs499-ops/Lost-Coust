@@ -3,6 +3,7 @@ const Surf:= preload("res://scripts/Arrebentacao.gd")
 const Beach:= preload("res://scripts/Beach.gd")
 const FootSpray := preload("res://scripts/RespingosDaMarcha.gd")
 const DiveBubbles := preload("res://scripts/BolhasDeMergulho.gd")
+const Currents := preload("res://scripts/CorrentesMaritimas.gd")
 
 const SIZE:= Vector2(66.0, 30.0)
 const HALF:= SIZE * 0.5
@@ -155,6 +156,10 @@ func surface(p: Vector2) -> float:
 	var base:= lerpf(open_sea, coast.level_at(coastal_point), coast.weight(coastal_point))
 	var column := base - beach.surface(p)
 	return base + ripple_at(p) * smoothstep(0.018, 0.24, column) + wading_height(p, column)
+
+func current_at(point: Vector2, body_y: float, bed_y: float) -> Vector3:
+	return Currents.sample(point, LEVEL - bed_y, LEVEL - body_y, clock)
+
 
 func wading_height(point: Vector2, column: float) -> float:
 	if clock >= pulse_until or column <= .018 or point.distance_squared_to(Vector2(wake_sample.x, wake_sample.y)) > 40.:

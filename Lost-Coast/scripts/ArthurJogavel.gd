@@ -223,7 +223,7 @@ func update_breath(delta: float, swimming: bool, effort: float) -> void:
 				nose.y - water_level(Vector2(nose.x, nose.z)))
 	else:
 		breath.update_airway(delta, 1.0, 1.0)
-	breath.update(delta, swimming, effort)
+	breath.update(delta, swimming, effort, swimmer.current_load if swimming and not water_ledge.active else 0.0)
 	if swimming:
 		if not water_ledge.active:
 			water_effort.pose(delta, swimmer, breath, true)
@@ -251,7 +251,8 @@ func step_unconscious(delta: float) -> void:
 		var level := water_level(point)
 		water_transition.measure(delta, ocean, point, level, model.rotation.y)
 		var surface := lerpf(level, water_transition.surface_level, .7)
-		var floating := swimmer.drift_unconscious(delta, self, surface)
+		var flow := ocean.current_at(point, global_position.y, beach.surface(point))
+		var floating := swimmer.drift_unconscious(delta, self, surface, flow, Seabed.LIMIT)
 		passive_float_time = passive_float_time + delta if floating else 0.0
 		breath.update(delta, true, 0.0)
 		water_effort.collapsed(swimmer, breath.unconscious_time, water_transition.wave_tilt)
@@ -304,6 +305,7 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 		move_begun = true
 		wet_exit_time = .74
 	swimmer.active = false
+	swimmer.clear_current()
 	swimmer.dive.reset()
 	swimmer.underwater.reset()
 	for mesh in model_meshes:
@@ -369,9 +371,10 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 					velocity.y = 1.27
 			var legacy_level := lerpf(Ocean.LEVEL, level, .42)
 			var wave_level := lerpf(legacy_level, water_transition.surface_level, swimmer.surface_response())
+			var flow := ocean.current_at(water_point, global_position.y, floor_y)
 			swimmer.move(delta, self, direction, water_axis, wave_level, floor_y, Seabed.LIMIT,
-					water_transition.surface_speed, level, breath.power())
-			var horizontal_motion := get_real_velocity().slide(Vector3.UP)
+					water_transition.surface_speed, level, breath.power(), flow)
+			var horizontal_motion := get_real_velocity().slide(Vector3.UP) - swimmer.current_drift
 			if horizontal_motion.length_squared() > .025:
 				desired_yaw = atan2(horizontal_motion.x, horizontal_motion.z)
 			if swimmer.forward.weight > .001 and direction.length_squared() > .008:
