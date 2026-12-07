@@ -29,6 +29,7 @@ const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
 const Breath := preload("res://scripts/FolegoArthur.gd")
 const WaterEffort := preload("res://scripts/EsforcoAquaticoArthur.gd")
+const VaultMotion := preload("res://scripts/TransposicaoArthur.gd")
 const GroundBalance := preload("res://scripts/EquilibrioArthur.gd")
 const SlopeMotion := preload("res://scripts/TerrenoInclinadoArthur.gd")
 const ORIGINAL_FLOOR_ANGLE := deg_to_rad(45.0)
@@ -53,6 +54,8 @@ var water_effort := WaterEffort.new()
 var moisture := BodyMoisture.new()
 var slopes := SlopeMotion.new()
 var ground_balance := GroundBalance.new()
+var vault: VaultMotion
+var vault_requested := false
 var passive_float_time := 0.0
 var wet_exit_time := 0.0
 var exit_drop_interval := 0.0
@@ -86,6 +89,7 @@ func _ready() -> void:
 	swimmer = Swim.new(gait, foot_support)
 	water_effort.setup(swimmer)
 	stealth = Furtividade.new(gait)
+	vault = VaultMotion.new(gait, foot_support, stealth.hands)
 	jump = JumpMotion.new(gait, self)
 	wading = Wading.new(gait, foot_support)
 	stand = StandMotion.new(gait, foot_support, stealth.hands)
@@ -139,6 +143,8 @@ func set_controlled(controlled: bool) -> void:
 		traction = Vector3.ZERO
 		slopes.reset()
 		ground_balance.reset()
+		vault.reset()
+		vault_requested = false
 		yaw_rate = 0.0
 		response.sampled = false
 		walking = false
@@ -149,8 +155,13 @@ func set_controlled(controlled: bool) -> void:
 
 
 func request_jump() -> void:
-	if not stand.active and not swimmer.active and not swimmer.exiting:
+	if not vault.active and not stand.active and not swimmer.active and not swimmer.exiting:
 		jump.requested = true
+
+
+func request_vault() -> void:
+	if not vault.active and not swimmer.active and not swimmer.exiting and not crouching:
+		vault_requested = true
 
 
 func can_start_stand() -> bool:
@@ -159,7 +170,7 @@ func can_start_stand() -> bool:
 
 
 func toggle_crouch() -> void:
-	if swimmer.active or swimmer.exiting or stand.active or jump.state != JumpMotion.State.GROUND:
+	if vault.active or swimmer.active or swimmer.exiting or stand.active or jump.state != JumpMotion.State.GROUND:
 		return
 	if not crouching:
 		crouching = true
@@ -170,7 +181,7 @@ func toggle_crouch() -> void:
 
 
 func toggle_run() -> void:
-	if swimmer.active or swimmer.exiting or crouching or stand.active:
+	if vault.active or swimmer.active or swimmer.exiting or crouching or stand.active:
 		return
 	pace = (pace + 1) % SPEEDS.size()
 
@@ -294,6 +305,8 @@ func enter_water(submersion: float, from_stance := false) -> void:
 	floor_max_angle = ORIGINAL_FLOOR_ANGLE
 	slopes.reset()
 	ground_balance.reset()
+	vault.reset()
+	vault_requested = false
 	swimmer.begin(submersion, from_stance, velocity.slide(Vector3.UP).length())
 	wading.reset()
 	jump.reset()
@@ -338,8 +351,11 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 
 
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
+	var wants_vault := vault_requested
+	vault_requested = false
 	if breath.health <= 0.0:
 		ground_balance.reset()
+		vault.reset()
 		floor_max_angle = ORIGINAL_FLOOR_ANGLE
 		# Capture the last visible pose with its effort layer before relaxing it.
 		water_effort.applied = false
@@ -415,6 +431,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			update_breath(delta, true, 1.0 if swimmer.dive.powered else maxf(effort, swimmer.automatic_lift))
 			return
 		immersion = clampf(submersion, 0., maxf(0., depth))
+	if vault.active:
+		step_vault(delta, direction)
+		return
 	if crouching and previous_speed < .05 and stealth.support_weight > .55 and direction.length_squared() > .02:
 		foot_support.begin_crouch_step()
 	var leaving_water := swimmer.exiting
@@ -450,7 +469,23 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		pace_limit *= slopes.speed_scale
 	else:
 		slopes.reset()
-	var balance_allowed := on_dry_ground and upright
+	if wants_vault and on_dry_ground and upright and grounded_before and vault.recovery <= 0.0 and (
+			ground_balance.reaction == GroundBalance.Reaction.NONE):
+		var approach := direction.slide(Vector3.UP)
+		if approach.length_squared() < .045:
+			approach = model.global_basis.z.slide(Vector3.UP)
+		var actual_speed := get_real_velocity().slide(Vector3.UP).dot(approach.normalized())
+		if vault.begin(self, ocean, approach, maxf(0.0, actual_speed), response.stamina,
+				(capsule.shape as CapsuleShape3D).radius, STANDING_HEIGHT):
+			ground_balance.reset()
+			foot_support.reset()
+			slopes.reset()
+			traction = Vector3.ZERO
+			yaw_rate = 0.0
+			response.sampled = false
+			step_vault(delta, direction)
+			return
+	var balance_allowed := on_dry_ground and upright and vault.recovery <= 0.0
 	ground_balance.advance(delta, balance_allowed, global_position)
 	var desired := Vector3.ZERO if stand.active else slopes.constrain(direction * pace_limit)
 	var pre_floor := get_floor_normal() if grounded_before else Vector3.UP
@@ -609,6 +644,10 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	gait.update(delta, gait_travel, speed if grounded else 0.,
 			0.0 if stand.active else low, turned, (speed - previous_speed) / delta, dry_transfer,
 			wet_run_pose, stride_scale, slope_weight, balance_support)
+	if on_dry_ground:
+		vault.blend_landing(delta)
+	elif vault.recovery > 0.0:
+		vault.reset()
 	response.pose(gait, self, model, attention, delta, moisture.hair_water())
 	if stand.active and grounded:
 		foot_support.set_precision(false, delta)
@@ -668,6 +707,26 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if grounded:
 			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
 	previous_speed = speed
+	update_breath(delta, false, 0.0)
+
+
+func step_vault(delta: float, direction: Vector3) -> void:
+	var outcome := vault.move(delta, self, direction)
+	desired_yaw = atan2(vault.plan.heading.x, vault.plan.heading.z)
+	model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-15.0 * delta))
+	if outcome != VaultMotion.Outcome.ABORTED:
+		vault.pose(delta)
+	if outcome == VaultMotion.Outcome.LANDED:
+		var exit := vault.plan.exit_speed
+		velocity = vault.plan.heading * exit
+		velocity.y = -.18
+		gait.step_phase = .08 + (.50 if vault.plan.lead == 1 else 0.0)
+		previous_speed = exit
+		move_begun = exit > .12
+		vault.finish_pose()
+		foot_support.reset()
+	elif outcome == VaultMotion.Outcome.ABORTED:
+		previous_speed = velocity.slide(Vector3.UP).length()
 	update_breath(delta, false, 0.0)
 
 

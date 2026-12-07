@@ -19,6 +19,7 @@ var stick: Control
 var lift: VBoxContainer
 var perspective_button: Button
 var jump_button: Button
+var vault_button: Button
 var run_button: Button
 var crouch_button: Button
 var ground_controls: VBoxContainer
@@ -98,7 +99,7 @@ func configure(view: Camera3D, terrain: Node3D, layer: Control, tap: Callable, c
 	ground_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ground_controls.offset_left = -166.0
 	ground_controls.offset_right = -28.0
-	ground_controls.offset_top = -319.0
+	ground_controls.offset_top = -366.0
 	ground_controls.offset_bottom = -105.0
 	depth_label = Label.new()
 	depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -108,6 +109,9 @@ func configure(view: Camera3D, terrain: Node3D, layer: Control, tap: Callable, c
 	jump_button = CoastControl.make("up", "Pular")
 	jump_button.pressed.connect(actor.request_jump)
 	ground_controls.add_child(jump_button)
+	vault_button = CoastControl.make("up", "Transpor")
+	vault_button.pressed.connect(actor.request_vault)
+	ground_controls.add_child(vault_button)
 	run_button = CoastControl.make("run", "Andar")
 	run_button.toggle_mode = true
 	run_button.pressed.connect(toggle_run)
@@ -220,6 +224,7 @@ func sync_ground_buttons() -> void:
 		crouch_button.toggle_mode = not swimming
 		depth_label.visible = swimming
 		run_button.visible = not swimming
+		vault_button.visible = not swimming
 		if not swimming:
 			water_fingers.clear()
 			water_mouse = 0.0
@@ -441,6 +446,8 @@ func tap_ground_action(screen: Vector2, finger := NO_FINGER) -> bool:
 		return true
 	if jump_button.get_global_rect().has_point(screen):
 		actor.request_jump()
+	elif vault_button.visible and vault_button.get_global_rect().has_point(screen):
+		actor.request_vault()
 	elif run_button.get_global_rect().has_point(screen):
 		toggle_run()
 	elif crouch_button.get_global_rect().has_point(screen):
@@ -459,6 +466,8 @@ func _unhandled_input(event: InputEvent) -> void :
 		match event.keycode:
 			KEY_SPACE:
 				actor.request_jump()
+			KEY_E:
+				actor.request_vault()
 			KEY_V:
 				toggle_perspective()
 			KEY_SHIFT:

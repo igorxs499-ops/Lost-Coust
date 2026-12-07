@@ -1,5 +1,5 @@
 extends Node3D
-## Pedras baixas e raízes expostas na parte seca da Enseada.
+## Pedras, raízes expostas e caixotes na parte seca da Enseada.
 
 const Beach := preload("res://scripts/Beach.gd")
 const Planting := preload("res://scripts/VegetacaoCosta.gd")
@@ -43,6 +43,50 @@ func setup(beach: Beach, planting: Planting) -> void:
 		along.y = (b - a) / .50
 		var rotation := Basis(Quaternion(Vector3.UP, along.normalized()))
 		add_obstacle("RaizExposta", Vector3(center.x, floor_y + .026, center.z), rotation, root, shape)
+	for site: Vector3 in [Vector3(-11.4, 12.0, .19), Vector3(-8.8, 13.8, .53), Vector3(-13.9, 16.1, .79)]:
+		var point := Vector2(site.x, Beach.shore_offset(site.x) + site.y)
+		var floor_y := beach.surface(point)
+		if floor_y >= Ocean.LEVEL + .85:
+			build_crate(Vector3(point.x, floor_y, point.y), site.z)
+
+
+func build_crate(point: Vector3, height: float) -> void:
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color("#735a40")
+	wood.roughness = .88
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = Color("#8a6d4d")
+	trim.roughness = .94
+	var size := Vector3(1.06 if height > .65 else .87, height, .49)
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var body := StaticBody3D.new()
+	body.name = "CaixoteDeCarga"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position = point + Vector3.UP * (height * .5 - .045)
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	board(body, Vector3.ZERO, size - Vector3(.012, .012, .012), wood)
+	for side: float in [-1.0, 1.0]:
+		for rail: float in [-.315, .315]:
+			board(body, Vector3(rail * size.x, .0, side * (size.z * .5 - .006)),
+					Vector3(.067, height - .014, .012), trim)
+	for strip: float in [-.32, 0.0, .32]:
+		board(body, Vector3(strip * size.x, height * .5 - .009, 0.0),
+				Vector3(.064, .018, size.z - .014), trim)
+	add_child(body, true)
+
+
+func board(body: Node3D, point: Vector3, size: Vector3, material: Material) -> void:
+	var form := BoxMesh.new()
+	form.size = size
+	form.material = material
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = form
+	mesh.position = point
+	body.add_child(mesh)
 
 
 func build_stone(point: Vector3, exposed_height: float, material: Material) -> void:
