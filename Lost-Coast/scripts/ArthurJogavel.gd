@@ -755,13 +755,9 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 
 	var actual := get_real_velocity()
 	var check_balance := balance_allowed and grounded_before and is_on_floor() and jump.state == JumpMotion.State.GROUND
-	if check_balance:
-		ground_balance.inspect_body(self, beach, from, pre_motion, pre_floor, response.stamina)
-		ground_balance.inspect_ground(beach, from, actual, pre_floor, get_floor_normal(),
-				pre_motion, response.stamina, delta)
 	var speed := Vector2(actual.x, actual.z).length()
 	if speed > 0.10:
-		desired_yaw = atan2(actual.x, actual.z)
+		desired_yaw = ground_balance.facing_yaw(atan2(actual.x, actual.z), direction)
 	var old_yaw := model.rotation.y
 	var remaining := angle_difference(old_yaw,desired_yaw)
 	var max_turn := lerpf(5.4,4.1,smoothstep(WALK_SPEED,RUN_SPEED,speed))
@@ -858,12 +854,18 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 			var grade := get_floor_normal().angle_to(Vector3.UP)
 			resting_slope = smoothstep(deg_to_rad(10.0), deg_to_rad(22.0), grade) * (
 					1.0 - smoothstep(.04, .28, gait.movement))
+		var recovery_steps := ground_balance.steps if check_balance and (
+				ground_balance.reaction != GroundBalance.Reaction.NONE) else PackedVector4Array()
 		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, run_support,
 				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight,
-				gait.run_weight, stride_scale, slope_weight, resting_slope)
+				gait.run_weight, stride_scale, slope_weight, resting_slope, recovery_steps)
 	if check_balance:
-		ground_balance.inspect_feet(self, foot_support, beach, from, pre_motion, pre_floor,
+		# A bota identifica a perna e a fase do impacto; a cápsula é a alternativa.
+		ground_balance.inspect_feet(self, gait, foot_support, beach, from, pre_motion, pre_floor,
 				response.stamina, delta)
+		ground_balance.inspect_body(self, gait, beach, from, pre_motion, pre_floor, response.stamina)
+		ground_balance.inspect_ground(beach, from, actual, pre_floor, get_floor_normal(),
+				pre_motion, response.stamina, delta)
 	else:
 		ground_balance.has_history = false
 	if shared_cycle:

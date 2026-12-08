@@ -58,6 +58,7 @@ var hips: int
 var feet: Array[Foot] = []
 var drop := 0.0
 var precise := 0.0
+var recovery_release := 0.0
 var crouch_height := 0.0
 var departure_boots: Array[Transform3D] = []
 var departure_time := 0.0
@@ -145,6 +146,7 @@ func reset() -> void:
 	departure_boots.clear()
 	drop = 0.0
 	precise = 0.0
+	recovery_release = 0.0
 	crouch_height = 0.0
 	for foot in feet:
 		foot.planted = false
@@ -168,6 +170,7 @@ func set_precision(enabled: bool, delta: float) -> void:
 			foot.sole.reset()
 			foot.sample_due = 0.0
 	precise = 0.0
+	recovery_release = 0.0
 	crouch_height = 0.0
 
 
@@ -266,7 +269,8 @@ func edge_clearance(foot: Foot, beach: Beach, target: Vector3, heel: Vector3, ti
 
 func update(delta: float, beach: Beach, phase: float, crouch: float, movement: float,
 		run_mix: float, grounded: bool, settle: bool, body_height: float, stance_fraction: float, fast: float, captured_run := 0.0,
-		slope_stride := 1.0, slope_weight := 0.0, resting_slope := 0.0) -> void:
+		slope_stride := 1.0, slope_weight := 0.0, resting_slope := 0.0,
+		recovery_steps := PackedVector4Array()) -> void:
 	if not grounded:
 		reset()
 		return
@@ -276,14 +280,20 @@ func update(delta: float, beach: Beach, phase: float, crouch: float, movement: f
 	var stance_end := lerpf(stance_fraction,CROUCH_SUPPORT,crouch)
 	var influence := 1.0 - 0.48*smoothstep(0.28, 0.90, run_mix)
 	influence = lerpf(influence, 1.0, slope_weight)
-	var preserve_run_flight := captured_run > .995 and slope_weight <= .002
+	var recovering := not recovery_steps.is_empty()
+	const RELEASE_TIME := .14
+	recovery_release = RELEASE_TIME if recovering else maxf(0.0, recovery_release - delta)
+	var recovery_blend := smoothstep(0.0, RELEASE_TIME, recovery_release)
+	var preserve_run_flight := not recovering and captured_run > .995 and slope_weight <= .002
 	for index in feet.size():
 		var foot := feet[index]
 		var local_phase := fposmod(phase + float(index) * 0.5, 1.0)
 		var other := feet[1 - index]
 		var can_replant := other.planted and other.weight > .72 and other.recovery <= 0.
+		var step := recovery_steps[index] if recovering else Vector4.ZERO
 		prepare(foot, delta, beach, world, yaw, local_phase, stance_end, movement, settle,
-				body_height, influence, can_replant, fast, captured_run, crouch, slope_stride, slope_weight, resting_slope)
+				body_height, influence, can_replant, fast, captured_run, crouch, slope_stride,
+				slope_weight, resting_slope, recovery_blend, step)
 
 	var irregular := maxf(sole_influence(feet[0]), sole_influence(feet[1]))
 	var ground_blend := maxf(resting_slope, maxf(irregular, smoothstep(0.0, .25, slope_weight)))
@@ -332,7 +342,9 @@ func update(delta: float, beach: Beach, phase: float, crouch: float, movement: f
 func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: float,
 		phase: float, stance_end: float, movement: float, settle: bool,
 		body_height: float, influence: float, can_replant: bool, fast: float, captured_run: float,
-		crouch_weight: float, slope_stride: float, slope_weight: float, resting_slope: float) -> void:
+		crouch_weight: float, slope_stride: float, slope_weight: float, resting_slope: float, recovery_blend: float,
+		step: Vector4) -> void:
+	var previous_target := foot.target
 	var ankle := world * skeleton.get_bone_global_pose(foot.ankle)
 	var toe := world * skeleton.get_bone_global_pose(foot.toe)
 	if slope_stride < 1.0:
@@ -340,6 +352,12 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 		var shortening := world.basis.z * (hip - ankle.origin).dot(world.basis.z) * (1.0 - slope_stride)
 		ankle.origin += shortening
 		toe.origin += shortening
+	if step.x != 0.0 or step.z != 0.0:
+		var target := world.affine_inverse() * (ankle.origin + Vector3(step.x, 0.0, step.z))
+		target.x = foot.lane * clampf(target.x * foot.lane, .055, .43)
+		var offset := (world * target - ankle.origin).slide(Vector3.UP)
+		ankle.origin += offset
+		toe.origin += offset
 	var heel := ankle.basis * foot.heel_local
 	var tip := toe * foot.tip_local - ankle.origin
 	var flat := Basis(Vector3.UP, yaw)
@@ -363,6 +381,8 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 		foot.planted = false
 		foot.recovery = 0.10
 	var wants_support := settle or phase < stance_end
+	if absf(step.w) >= .48:
+		wants_support = step.w > 0.0
 	foot.recovery = maxf(0.0, foot.recovery - delta)
 	if foot.planted and wants_support and not settle and can_replant:
 		var drift := Vector2(datum.x - foot.anchor.x, datum.z - foot.anchor.z).length()
@@ -389,7 +409,7 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 	var contact_time := lerpf((0.065 if wants_support else 0.09),(.025 if wants_support else .055),fast)
 	contact_time = lerpf(contact_time, .012 if wants_support else .055, captured_run)
 	foot.weight = move_toward(foot.weight, target_weight, delta / contact_time)
-	var toe_release := smoothstep(stance_end - .065, stance_end, phase)
+	var toe_release := smoothstep(stance_end - .065, stance_end, phase) * (1.0 - maxf(0.0, step.w))
 	var support := smoothstep(0., 1., foot.weight) * (1.0 - captured_run * toe_release)
 	var corrected_yaw := Basis(Vector3.UP, angle_difference(yaw, foot.anchor_yaw))
 	var surface_turn := Basis(Quaternion(Vector3.UP, foot.normal))
@@ -426,6 +446,9 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 	var swing_influence := maxf(detail * .78, influence * (1.0 - fast) * (1.0 - crouch_weight))
 	var free := ankle.origin.lerp(swing, swing_influence)
 	free.y = maxf(free.y,low_ground)
+	if step.y > .0:
+		# Target the lifted boot with the ordinary two-bone solver, keeping the other sole planted.
+		free.y = maxf(free.y, low_ground + step.y)
 	foot.target = free.lerp(hold,support)
 	if detail > .0:
 		foot.target.y = maxf(foot.target.y,
@@ -450,6 +473,13 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 				foot.orientation * foot.lateral_local)
 	else:
 		foot.resting = false
+	if recovery_blend > 0.0:
+		# Releasing an anchor during a rescue step must not jump straight to the running pose.
+		var travel := previous_target.move_toward(foot.target, delta * lerpf(3.4, 5.7, fast))
+		var lane_point := world.affine_inverse() * travel
+		lane_point.x = foot.lane * maxf(lane_point.x * foot.lane, .055)
+		foot.target = foot.target.lerp(world * lane_point, recovery_blend)
+		foot.target.y = maxf(foot.target.y, supported_height(foot, beach, foot.target, heel, tip, lateral))
 	foot.target.y = edge_clearance(foot, beach, foot.target, heel, tip)
 
 

@@ -30,7 +30,13 @@ func run() -> void:
 		"velocidade, descida e resistência alteram a intensidade")
 	await unobstructed(0.0)
 	await unobstructed(32.0)
-	await toe_contact()
+	await toe_contact(0, .24, Balance.Recovery.CLEAR_OBSTACLE)
+	await toe_contact(1, .78, Balance.Recovery.QUICK_PLANT)
+	await lost_support()
+	await recovery_pose(Balance.Recovery.CLEAR_OBSTACLE, 0, 1.0)
+	await recovery_pose(Balance.Recovery.QUICK_PLANT, 0, -1.0)
+	await recovery_pose(Balance.Recovery.SIDE_STEP, 1, -1.0)
+	await recovery_pose(Balance.Recovery.LOST_SUPPORT, 1, 1.0)
 	quit(int(failures > 0))
 
 
@@ -109,29 +115,112 @@ func unobstructed(angle: float) -> void:
 	await clear_stage()
 
 
-func toe_contact() -> void:
+func toe_contact(index: int, swing: float, expected: Balance.Recovery) -> void:
 	await build_stage(0.0)
-	ramp_box(Vector3(0.45, LEVEL + .075, .14), Basis.IDENTITY, Vector3(.20, .15, .10))
+	var lane := .45 if index == 0 else -.45
+	ramp_box(Vector3(lane, LEVEL + .075, .14), Basis.IDENTITY, Vector3(.20, .15, .10))
 	var obstacle := stage.get_child(-1) as StaticBody3D
 	obstacle.collision_layer = 1
 	var goal := actor.foot_support
 	for foot in goal.feet:
 		foot.planted = false
 		foot.weight = 0.0
-	var foot := goal.feet[0]
+	var foot := goal.feet[index]
 	var rig := actor.skeleton
 	var balance := actor.ground_balance
 	balance.reset()
-	for pose: Vector3 in [Vector3(.45, LEVEL + .065, .042), Vector3(.45, LEVEL + .065, .143)]:
+	var gait := actor.gait
+	gait.step_phase = fposmod(lerpf(gait.stance_fraction, 1.0, swing) - index * .5, 1.0)
+	for pose: Vector3 in [Vector3(lane, LEVEL + .065, .042), Vector3(lane, LEVEL + .065, .143)]:
 		var toe := rig.get_bone_global_pose(foot.toe)
 		toe.origin = rig.to_local(pose) - toe.basis * foot.tip_local
 		rig.set_bone_global_pose(foot.toe, toe)
-		balance.inspect_feet(actor, goal, bed, actor.global_position, Vector3.BACK * 2.9, Vector3.UP, 1.0, DT)
-	check(balance.reaction != Balance.Reaction.NONE and not actor.is_on_wall(),
-		"a ponta da bota detecta a raiz sem depender de colisão da cápsula")
+		balance.inspect_feet(actor, actor.gait, goal, bed, actor.global_position, Vector3.BACK * 2.9, Vector3.UP, 1.0, DT)
+	check(balance.recovery == expected and balance.contact_foot == index and not actor.is_on_wall(),
+		"contato da ponta identifica o pé %d e o momento da passada %.2f" % [index, swing])
 	actor.enter_water(.80, true)
 	check(actor.swimmer.entering and balance.reaction == Balance.Reaction.NONE,
 		"entrada na água devolve o controle à transição aquática")
+	await clear_stage()
+
+
+func lost_support() -> void:
+	await build_stage(0.0)
+	var balance := actor.ground_balance
+	var floor_normal := Vector3.UP
+	var bank := Vector3(.70, .71, .05).normalized()
+	balance.inspect_ground(bed, actor.global_position, Vector3(0.0, -5.8, 2.65),
+			floor_normal, bank, Vector3.BACK * 2.65, 1.0, DT)
+	check(balance.recovery == Balance.Recovery.LOST_SUPPORT, "queda curta seleciona recuperação de apoio")
+	await clear_stage()
+
+
+func recovery_pose(action: Balance.Recovery, contact: int, lateral: float) -> void:
+	await build_stage(0.0)
+	actor.desired_yaw = 0.0
+	actor.model.rotation.y = 0.0
+	for tick in 60:
+		await tick_actor(Vector3.BACK)
+	var rig := actor.skeleton
+	var balance := actor.ground_balance
+	balance.start_event(actor.global_position, Vector3.BACK, Vector3.FORWARD, lateral,
+			.76, action, contact, .17)
+	var feet := actor.foot_support.feet
+	var minimum_width := INF
+	var minimum_height := INF
+	var maximum_width := 0.0
+	var maximum_lift := 0.0
+	var support_frames := 0
+	var early_contacts := 0
+	var followup_contacts := 0
+	var previous := PackedVector3Array()
+	var largest_step := 0.0
+	var expected_foot := contact if action == Balance.Recovery.CLEAR_OBSTACLE else 1 - contact
+	if action == Balance.Recovery.SIDE_STEP:
+		expected_foot = 0 if lateral > .0 else 1
+	for tick in ceili(balance.duration / DT):
+		await tick_actor(Vector3.BACK)
+		if balance.reaction == Balance.Reaction.NONE:
+			break
+		var t := balance.age / balance.duration
+		var ankles := PackedVector3Array()
+		var loaded := false
+		for index in feet.size():
+			var foot := feet[index]
+			var ankle := rig.get_bone_global_pose(foot.ankle)
+			ankles.append(ankle.origin)
+			var heel := rig.to_global(ankle * foot.heel_local)
+			var toe := rig.to_global(rig.get_bone_global_pose(foot.toe) * foot.tip_local)
+			var clearance := minf(heel.y, toe.y) - LEVEL
+			minimum_height = minf(minimum_height, clearance)
+			if index == expected_foot and t > .20 and t < .49:
+				maximum_lift = maxf(maximum_lift, clearance)
+			if index == contact and t > .20 and t < .33 and absf(clearance) < .04:
+				early_contacts += 1
+			if foot.planted and foot.weight > .85 and absf(clearance) < .045:
+				loaded = true
+				if index == expected_foot and t > .64:
+					followup_contacts += 1
+			if not previous.is_empty():
+				largest_step = maxf(largest_step, ankles[index].distance_to(previous[index]))
+		previous = ankles
+		var width := ankles[0].x - ankles[1].x
+		minimum_width = minf(minimum_width, width)
+		maximum_width = maxf(maximum_width, width)
+		support_frames += int(loaded)
+	print("Pose ", Balance.Recovery.keys()[action], " largura ", minimum_width, "–", maximum_width,
+			", sola ", minimum_height, "–", maximum_lift, ", apoios ", support_frames,
+			", movimento máximo por quadro ", largest_step)
+	check(minimum_width > .065 and minimum_height > -.027 and largest_step < .125 and support_frames > 12,
+			"%s mantém apoio, separação das pernas e continuidade" % Balance.Recovery.keys()[action])
+	match action:
+		Balance.Recovery.CLEAR_OBSTACLE:
+			check(maximum_lift > .14, "tropeço cedo levanta a bota atingida")
+		Balance.Recovery.QUICK_PLANT:
+			check(early_contacts >= 3 and maximum_lift > .052 and followup_contacts > 1,
+					"tropeço tardio pousa a bota atingida e alcança apoio com a outra")
+		Balance.Recovery.SIDE_STEP, Balance.Recovery.LOST_SUPPORT:
+			check(maximum_width > .29, "passo lateral e perda de apoio alargam a base")
 	await clear_stage()
 
 
