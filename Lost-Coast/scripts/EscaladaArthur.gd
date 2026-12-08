@@ -7,6 +7,7 @@ const Gait := preload("res://scripts/MarchaArthur.gd")
 const Feet := preload("res://scripts/ApoioDosPes.gd")
 const Hands := preload("res://scripts/ApoioDasMaosArthur.gd")
 const Ocean := preload("res://scripts/Ocean.gd")
+const Curves := preload("res://scripts/CurvasEscaladaArthur.gd")
 
 const START_ENERGY := .21
 const MIN_ENERGY := .065
@@ -51,6 +52,7 @@ var hand_load := PackedFloat32Array([0.0, 0.0])
 var hand_fixed := PackedFloat32Array([0.0, 0.0])
 var hand_target := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var foot_load := PackedFloat32Array([0.0, 0.0])
+var torso_offsets := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 
 
 func _init(body_gait: Gait, foot_solver: Feet, hand_solver: Hands) -> void:
@@ -68,6 +70,7 @@ func reset() -> void:
 	queued = 0
 	queue_time = 0.0
 	tired = false
+	fatigue_clock = 0.0
 	forced_release = false
 	station = null
 	next = null
@@ -262,9 +265,13 @@ func pose(delta: float, energy: float) -> void:
 	var t := clampf(time / duration, 0.0, 1.0)
 	var mantle := state == State.MANTLE or state == State.LOWER
 	var rise := (t if state == State.MANTLE else 1.0 - t) if mantle else 0.0
-	var moving_hand := 0.0
+	var lead_side := feet.feet[0].lane
+	torso_offsets.fill(0.0)
 	if state == State.REACH:
-		moving_hand = sin(PI * t)
+		lead_side = hands.arms[hand_first].side
+		Curves.sample(Curves.REACH, t, torso_offsets)
+	elif mantle:
+		Curves.sample(Curves.MANTLE, rise, torso_offsets)
 	var fade := smoothstep(0.0, .7, t) if state == State.GRAB else 1.0
 	var step_off := smoothstep(.21, 1.0, t) if state == State.STEP_OFF else 0.0
 	var tension := fade * (1.0 - smoothstep(.68, .99, rise)) * (1.0 - step_off)
@@ -275,24 +282,37 @@ func pose(delta: float, energy: float) -> void:
 		rig.set_bone_pose_rotation(bone, pose_rotations[bone].slerp(neutral, fade))
 	var hip := gait.rest[gait.hips]
 	var fatigued := 1.0 - smoothstep(MIN_ENERGY, .35, energy)
-	hip.x += .036 * moving_hand * (-1.0 if hand_first == 0 else 1.0)
+	var leg_clearance := smoothstep(.41, .60, rise) * (1.0 - smoothstep(.77, .94, rise))
+	hip.x += torso_offsets[Curves.Channel.SIDE] * lead_side
 	hip.y -= tension * .031 * fatigued
-	hip.y += .058 * moving_hand
 	if mantle:
 		var hand_height := lerpf(station.root.y + hip.y, station.edge.y + .19, smoothstep(.05, .59, rise))
 		hand_height = lerpf(hand_height, deck.root.y + hip.y - .065, smoothstep(.69, 1.0, rise))
 		hip.y = clampf(hand_height - rig.global_position.y, .17, .95)
-		hip.z += .10 * band(.34, .66, .92, rise)
+		# Ergue o quadril durante a passagem da bota para a perna
+		# dobrar à frente do corpo, com espaço entre a canela e o tronco.
+		hip.y += .36 * leg_clearance
+		hip.z -= .055 * leg_clearance
+	hip.y += torso_offsets[Curves.Channel.HEIGHT]
+	hip.z += torso_offsets[Curves.Channel.FORWARD]
 	rig.set_bone_pose_position(gait.hips, pose_hip.lerp(hip, fade))
 	rig.set_bone_pose_position(gait.spine, gait.rest[gait.spine])
 	rig.set_bone_pose_position(gait.chest, gait.rest[gait.chest])
-	var breath := sin(fatigue_clock * TAU * 5.4) * fatigued * .014 * tension
-	var pull := .69 * band(.19, .63, .95, rise)
-	var bank := moving_hand * (.11 if hand_first == 0 else -.11)
-	gait.rotate_spine(gait.hips, pull * .26 - tension * .055, bank * .35, bank * .2)
-	gait.rotate_spine(gait.spine, pull * .47 + tension * .035, -bank * .37, -bank * .38 + breath)
-	gait.rotate_spine(gait.chest, pull * .40 + tension * .065, bank * .16, -bank * .52 + breath)
-	gait.rotate_spine(gait.head, -pull * .45 - tension * .18, 0.0, bank * .27 - breath)
+	var breath := sin(fatigue_clock * TAU * lerpf(.29, .66, fatigued)) * lerpf(.004, .014, fatigued) * tension
+	var pull := torso_offsets[Curves.Channel.PITCH] + .94 * leg_clearance
+	var turn := torso_offsets[Curves.Channel.TURN] * lead_side
+	var bank := torso_offsets[Curves.Channel.ROLL] * lead_side
+	var look_up := 0.0
+	var look_side := 0.0
+	if state == State.REACH:
+		var height := (next.root - station.root).y
+		var glance := band(.0, .23, .65, t)
+		look_up = clampf(height * .36, -.14, .095) * glance
+		look_side = (next.root - station.root).dot(supports.across) * .31 * glance
+	gait.rotate_spine(gait.hips, pull * .29 - tension * .055, turn * .33, bank * .30)
+	gait.rotate_spine(gait.spine, pull * .44 + tension * .035, turn * .42, bank * .40 + breath)
+	gait.rotate_spine(gait.chest, pull * .39 + tension * .065, turn * .25, bank * .30 + breath)
+	gait.rotate_spine(gait.head, -pull * .53 - tension * .18 - look_up, look_side - turn * .30, -bank * .45 - breath)
 	for index in 2:
 		var shoulder: int = shoulders[index]
 		var parent := rig.get_bone_global_pose(rig.get_bone_parent(shoulder)).basis.orthonormalized().inverse()
@@ -301,8 +321,9 @@ func pose(delta: float, energy: float) -> void:
 		plan_hand(index, t, rise, step_off)
 	fit_pelvis()
 	for index in 2:
-		solve_hand(index, rise)
 		solve_boot(index, t, rise, step_off)
+	for index in 2:
+		solve_hand(index, rise)
 
 
 func plan_hand(index: int, t: float, rise: float, step_off: float) -> void:
@@ -316,8 +337,7 @@ func plan_hand(index: int, t: float, rise: float, step_off: float) -> void:
 			weight = smoothstep(.06, .58, t)
 			planted = smoothstep(.96, 1.0, transfer)
 		State.REACH:
-			var delay := 0.0 if index == hand_first else .39
-			var transfer := smoothstep(.035 + delay, .49 + delay, t)
+			var transfer := hand_transfer(index, t)
 			point = point.lerp(wrist(next.hands[index]), transfer)
 			point -= supports.heading * (.12 * sin(PI * transfer))
 			point += Vector3.UP * (.037 * sin(PI * transfer))
@@ -333,6 +353,11 @@ func plan_hand(index: int, t: float, rise: float, step_off: float) -> void:
 
 func wrist(hold: Holds.Hold) -> Vector3:
 	return hold.point - supports.heading * .081 + hold.normal * .028
+
+
+func hand_transfer(index: int, phase: float) -> float:
+	var delay := 0.0 if index == hand_first else .39
+	return smoothstep(.035 + delay, .49 + delay, phase)
 
 
 func fit_pelvis() -> void:
@@ -364,7 +389,10 @@ func solve_hand(index: int, rise: float) -> void:
 	if weight < .001:
 		return
 	var hold := station.hands[index]
-	var normal := (rig.global_basis.inverse() * hold.normal).normalized()
+	var surface_normal := hold.normal
+	if state == State.REACH:
+		surface_normal = surface_normal.slerp(next.hands[index].normal, hand_transfer(index, time / duration))
+	var normal := (rig.global_basis.inverse() * surface_normal).normalized()
 	var forward := rig.global_basis.inverse() * supports.heading
 	var fingers := forward.slide(normal).normalized()
 	arm.orientation = hands.palm_basis(fingers, fingers.cross(normal) * arm.side) * arm.palm_frame.inverse()
@@ -374,6 +402,14 @@ func solve_hand(index: int, rise: float) -> void:
 	for digit in arm.digits:
 		var rest := rig.get_bone_rest(digit).basis.get_rotation_quaternion()
 		rig.set_bone_pose_rotation(digit, rig.get_bone_pose_rotation(digit).slerp(rest, weight * .77))
+	var wrap := hand_fixed[index] * (1.0 - smoothstep(.26, .59, rise))
+	var bend_axis := normal.cross(fingers)
+	if wrap > .001 and bend_axis.length_squared() > .01:
+		bend_axis = bend_axis.normalized()
+		var knuckles := arm.digits[0]
+		var tips := arm.digits[1]
+		hands.orient(knuckles, Basis(bend_axis, .12 * wrap) * rig.get_bone_global_pose(knuckles).basis)
+		hands.orient(tips, Basis(bend_axis, .19 * wrap) * rig.get_bone_global_pose(tips).basis)
 
 
 func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
@@ -401,7 +437,7 @@ func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
 			var boot := deck_boots[index]
 			var knee_room := .23 if index == 0 else .30
 			var swing := boot.origin - supports.heading * ((boot.origin - station.edge).dot(supports.heading) + knee_room)
-			swing.y += .095
+			swing += supports.across * foot.lane * .050 + Vector3.UP * .080
 			target.origin = target.origin.lerp(swing, stretch).lerp(boot.origin, enter)
 			target.basis = target.basis.slerp(boot.basis, stretch).orthonormalized()
 			plant = plant * (1.0 - stretch) + enter
@@ -414,8 +450,8 @@ func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
 			# A bota sobe pelo lado de fora, cruza a quina já acima do
 			# convés e só então assenta a sola na superfície.
 			var outside := boot.origin - supports.heading * ((boot.origin - station.edge).dot(supports.heading) + .25)
-			var clearance := .135 if index == 0 else .115
-			outside.y += clearance
+			var clearance := .105 if index == 0 else .085
+			outside += supports.across * foot.lane * .102 + Vector3.UP * clearance
 			target.origin = target.origin.lerp(outside, lift).lerp(boot.origin + Vector3.UP * clearance, cross_edge)
 			target.origin = target.origin.lerp(boot.origin, press)
 			target.basis = target.basis.slerp(boot.basis, lift).orthonormalized()
@@ -443,8 +479,9 @@ func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
 	var ankle := inverse * target.origin
 	var knee := (inverse.basis * guide).normalized()
 	if state == State.MANTLE:
-		var constrained := deck_knee(foot, ankle, (inverse.basis * supports.across).normalized())
-		knee = knee.lerp(constrained, smoothstep(.59, .77, rise)).normalized()
+		var knee_lane := .133 + .037 * band(.53, .69, .86, rise)
+		var constrained := deck_knee(foot, ankle, (inverse.basis * supports.across).normalized(), knee_lane)
+		knee = knee.lerp(constrained, smoothstep(.47, .66, rise)).normalized()
 	feet.solve(foot, ankle, (inverse.basis * target.basis).orthonormalized(),
 			0.0, 0.0, Vector3.ZERO, 0.0, knee)
 	if state == State.MANTLE:
@@ -452,7 +489,7 @@ func solve_boot(index: int, t: float, rise: float, step_off: float) -> void:
 		foot_load[index] *= 1.0 - smoothstep(.014, .085, error)
 
 
-func deck_knee(foot: Feet.Foot, ankle: Vector3, across: Vector3) -> Vector3:
+func deck_knee(foot: Feet.Foot, ankle: Vector3, across: Vector3, knee_lane: float) -> Vector3:
 	var hip := rig.get_bone_global_pose(gait.hips).origin
 	var thigh := rig.get_bone_global_pose(foot.thigh).origin
 	var ray := ankle - thigh
@@ -463,7 +500,7 @@ func deck_knee(foot: Feet.Foot, ankle: Vector3, across: Vector3) -> Vector3:
 	var side := across.slide(axis)
 	var center := thigh + axis * along
 	var signed_offset := (center - hip).dot(across) * foot.lane
-	var steer := clampf((.133 - signed_offset) / maxf(.001, bend * side.length()), -.79, .79)
+	var steer := clampf((knee_lane - signed_offset) / maxf(.001, bend * side.length()), -.79, .79)
 	# A coxa fica na faixa da própria bota. O outro componente do
 	# plano de flexão continua apontando para a frente do joelho.
 	return side.normalized() * steer * foot.lane + axis.cross(side).normalized() * sqrt(1.0 - steer * steer)

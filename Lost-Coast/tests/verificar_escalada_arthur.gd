@@ -8,6 +8,7 @@ const Fall := preload("res://scripts/QuedaArthur.gd")
 var greatest_grip_error := 0.0
 var greatest_motion := 0.0
 var deepest_leg_clip := 0.0
+var closest_shin_to_torso := INF
 var least_knee_gap := INF
 var greatest_knee_gap := 0.0
 var end_boot_error := 0.0
@@ -57,6 +58,7 @@ func run() -> void:
 	check(greatest_grip_error < .033 and greatest_motion < .093,
 		"as mãos sustentadas ficam nos apoios e a cápsula percorre o trajeto sem saltos")
 	check(deepest_leg_clip < .031, "joelhos e solas passam pela borda com folga")
+	check(closest_shin_to_torso > .165, "canelas mantêm folga em relação ao tronco na subida e na descida")
 	check(least_knee_gap > .19 and greatest_knee_gap < .36 and end_boot_error < .035,
 		"joelhos seguem em faixas separadas e as duas botas se encaixam no fim da subida")
 	await clear_stage()
@@ -153,12 +155,19 @@ func sample(frames: int, input := Vector3.ZERO, driven_frames := -1) -> void:
 			alternating_ticks += int(maxf(climb.hand_fixed[0], climb.hand_fixed[1]) > .96
 					and minf(climb.hand_fixed[0], climb.hand_fixed[1]) < .60)
 		if climb.state == Climb.State.MANTLE or climb.state == Climb.State.LOWER:
+			var rig := actor.skeleton
+			var hip := rig.to_global(rig.get_bone_global_pose(actor.gait.hips).origin)
+			var spine := rig.to_global(rig.get_bone_global_pose(actor.gait.spine).origin)
+			var waist := hip.lerp(spine, .45)
+			var chest := rig.to_global(rig.get_bone_global_pose(actor.gait.chest).origin)
 			for foot in actor.foot_support.feet:
-				var rig := actor.skeleton
 				var knee := rig.to_global(rig.get_bone_global_pose(foot.shin).origin)
 				var ankle := rig.get_bone_global_pose(foot.ankle)
 				var heel := rig.to_global(ankle * foot.heel_local)
 				var toe := rig.to_global(rig.get_bone_global_pose(foot.toe) * foot.tip_local)
+				var closest := Geometry3D.get_closest_points_between_segments(
+						waist, chest, knee, rig.to_global(ankle.origin))
+				closest_shin_to_torso = minf(closest_shin_to_torso, closest[0].distance_to(closest[1]))
 				for point in [knee, knee.lerp(heel, .45), heel, toe]:
 					var relative: Vector3 = point - climb.station.edge
 					var inside := relative.dot(climb.supports.heading)

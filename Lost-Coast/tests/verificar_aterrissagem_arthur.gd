@@ -25,6 +25,14 @@ func run() -> void:
 			and heavy.knee > flex.knee + .26, "flexão moderada e agachamento profundo distribuem o impacto")
 	check(brace.mode == Land.Mode.HANDS and brace.palm > .83 and brace.palm_error < .060
 			and brace.stance_error < .065 and brace.tangent_error < .075, "mãos e sola da bota sustentam o peso e mantêm a posição")
+	var lateral := await scenario_drop(1.75, 0.0, 0.0, true, false, 2.70)
+	var mirrored := await scenario_drop(1.75, 0.0, 0.0, true, false, -2.70)
+	var backstep := await scenario_drop(1.75, -2.70, 0.0, true)
+	check(lateral.balance == Land.Balance.LATERAL and mirrored.balance == Land.Balance.LATERAL
+			and lateral.side > 0.0 and mirrored.side < 0.0 and lateral.boot_reach > .20 and mirrored.boot_reach > .20
+			and lateral.returned and mirrored.returned, "passo lateral apoia a bota do lado do impulso, nos dois sentidos")
+	check(backstep.balance == Land.Balance.BACKSTEP and backstep.boot_reach > .20 and backstep.returned
+			and backstep.max_bone_error < .004, "impulso para trás recebe passo de correção próprio")
 	var roll := await scenario_drop(3.65, 4.2)
 	check(roll.mode == Land.Mode.ROLL and roll.inverted and roll.upright and roll.distance > .36 and roll.max_step < .104,
 			"rolamento efetivo redistribui o impulso horizontal sem deslocar a cápsula por teletransporte")
@@ -51,13 +59,15 @@ func run() -> void:
 	quit(int(failures > 0))
 
 
-func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := false, wall := false) -> Dictionary:
+func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := false, wall := false,
+		lateral_motion := 0.0) -> Dictionary:
 	await build_stage(angle)
 	actor.position.y += drop
 	actor.model.rotation.y = 0.0
 	actor.desired_yaw = 0.0
 	await tick_actor(Vector3.ZERO)
 	actor.velocity.z = motion
+	actor.velocity.x = lateral_motion
 	if wall:
 		var distance := motion * sqrt(2.0 * drop / Arthur.GRAVITY)
 		ramp_box(Vector3(0.0, LEVEL + .65, distance + .58), Basis.IDENTITY, Vector3(2.0, 1.3, .13))
@@ -81,6 +91,7 @@ func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := fal
 	var upright_after_roll := true
 	var actual_normal := Vector3.UP
 	var last_phase := -1.0
+	var boot_reach := 0.0
 	for tick in 380:
 		if face_forward and not landed:
 			actor.model.rotation.y = 0.0
@@ -138,6 +149,12 @@ func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := fal
 				tangent_error = maxf(tangent_error, wrist_error.slide(anchor.normal).length())
 			if recovery.feet_load[index] > .97:
 				var anchor: Land.Contact = recovery.soles[index]
+				if foot.lane == recovery.side:
+					var relative := anchor.point - actor.global_position
+					if recovery.balance == Land.Balance.LATERAL:
+						boot_reach = maxf(boot_reach, relative.dot(recovery.across) * foot.lane)
+					elif recovery.balance == Land.Balance.BACKSTEP:
+						boot_reach = maxf(boot_reach, -relative.dot(recovery.forward))
 				var heel := rig.to_global(ankle * foot.heel_local)
 				var tip := rig.to_global(rig.get_bone_global_pose(foot.toe) * foot.tip_local)
 				max_foot_error = maxf(max_foot_error, absf(minf((heel - anchor.point).dot(anchor.normal),
@@ -145,6 +162,7 @@ func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := fal
 			if recovery.mode == Land.Mode.RAGDOLL and recovery.phase > .07 and recovery.phase < .30:
 				physics_applied = maxf(physics_applied, actor.fall_body.masses[index].velocity.length())
 	var out := {"mode": actor.landing.mode, "rest": actor.landing.rest, "returned": landed and finished,
+			"balance": actor.landing.balance, "side": actor.landing.side, "boot_reach": boot_reach,
 			"normal": actual_normal, "phase": last_phase, "hip": hip, "knee": knee, "palm": palm,
 			"palm_error": palm_error, "tangent_error": tangent_error, "stance_error": max_foot_error, "distance": hit.distance_to(actor.global_position),
 			"max_step": longest, "min_clearance": lowest, "impairment": wear,
