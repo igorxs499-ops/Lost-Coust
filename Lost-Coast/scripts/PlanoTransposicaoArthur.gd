@@ -20,6 +20,8 @@ var heading := Vector3.BACK
 var across := Vector3.RIGHT
 var obstacle_id := RID()
 var obstacle_height := 0.0
+var medium: bool:
+	get: return obstacle_height > LOW and obstacle_height <= MEDIUM
 var top := 0.0
 var width := 0.0
 var left_extent := 0.0
@@ -263,6 +265,18 @@ func takeoff_surface(actor: CharacterBody3D, ocean: Ocean, toe: Vector3) -> Dict
 
 func matches_landing(hit: Dictionary, ground_height: float, ocean: Ocean) -> bool:
 	return is_landing(hit, ocean) and absf((hit.position as Vector3).y - ground_height) < .104
+
+
+func landing_still_supported(actor: CharacterBody3D, ocean: Ocean) -> bool:
+	var space := actor.get_world_3d().direct_space_state
+	var ground := surface(space, landing)
+	if not matches_landing(ground, landing.y - .026, ocean):
+		return false
+	for boot in boot_points:
+		for offset: float in [-.132, 0.0, .136]:
+			if not matches_landing(surface(space, boot + heading * offset), boot.y, ocean):
+				return false
+	return true
 
 
 func is_landing(hit: Dictionary, ocean: Ocean) -> bool:

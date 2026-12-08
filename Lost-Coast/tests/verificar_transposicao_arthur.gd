@@ -7,7 +7,10 @@ const FRONT := .67
 func run() -> void:
 	root.disable_3d = true
 	await traverse(Plan.Style.LOW_STEP, .21, 0)
+	await traverse(Plan.Style.ONE_HAND, .37, 1)
 	await traverse(Plan.Style.ONE_HAND, .48, 1)
+	await traverse(Plan.Style.ONE_HAND, .53, 1)
+	await traverse(Plan.Style.ONE_HAND, .61, 1)
 	await traverse(Plan.Style.TWO_HANDS, .73, 2)
 	await traverse(Plan.Style.RUNNING, .41, 1)
 	await traverse(Plan.Style.RUNNING, .21, 0)
@@ -63,6 +66,8 @@ func run() -> void:
 	check(started and not actor.vault.active and actor.position.z < FRONT + .1,
 		"novo bloqueio detectado durante o movimento interrompe a passagem")
 	await clear_stage()
+
+	await landing_removed()
 	quit(int(failures > 0))
 
 
@@ -90,6 +95,10 @@ func traverse(style: Plan.Style, height: float, contacts: int) -> void:
 	var wrist_error := 0.0
 	var max_driven_step := 0.0
 	var min_forward_step := INF
+	var hip := actor.gait.hips
+	var last_hip := actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(hip).origin)
+	var release_rise := 0.0
+	var planted_width := INF
 	var sole_penetration := 0.0
 	var shin_penetration := 0.0
 	var support_ticks := 0
@@ -132,6 +141,14 @@ func traverse(style: Plan.Style, height: float, contacts: int) -> void:
 		await tick_actor(Vector3.BACK if running else Vector3.ZERO)
 		max_driven_step = maxf(max_driven_step, before.distance_to(actor.position))
 		min_forward_step = minf(min_forward_step, actor.position.z - before.z)
+		var world_hip := actor.skeleton.to_global(actor.skeleton.get_bone_global_pose(hip).origin)
+		if actor.vault.phase > .53 and actor.vault.phase < .79:
+			release_rise = maxf(release_rise, world_hip.y - last_hip.y)
+		last_hip = world_hip
+		if actor.vault.phase > .82:
+			var left := actor.skeleton.get_bone_global_pose(actor.foot_support.feet[0].ankle).origin
+			var right := actor.skeleton.get_bone_global_pose(actor.foot_support.feet[1].ankle).origin
+			planted_width = minf(planted_width, left.x - right.x)
 	check(started and not actor.vault.active and actor.position.z >= face + dimensions.z + .2
 		and max_driven_step < .12 and sole_penetration < .02 and shin_penetration < .02,
 		label + " ultrapassa e aterrissa com deslocamento contínuo e folga nas pernas")
@@ -144,6 +161,33 @@ func traverse(style: Plan.Style, height: float, contacts: int) -> void:
 	check(toe_off_ticks >= (4 if running else 8), label + " mantém a ponta do pé de impulso apoiada")
 	if running:
 		check(actor.velocity.z > 3.0 and min_forward_step > 0.0, "corrida conserva impulso até a saída")
+	if style == Plan.Style.ONE_HAND:
+		print("Faixa média ", height, " subida por quadro ", release_rise, " separação ", planted_width)
+		check(release_rise < .049 and planted_width > .105,
+				"altura %.2f solta a mão sem salto do quadril e recebe com os pés separados" % height)
+	await clear_stage()
+
+
+func landing_removed() -> void:
+	await prepare()
+	stage.get_child(1).queue_free()
+	ramp_box(Vector3(0., LEVEL - .18, -3.47), Basis.IDENTITY, Vector3(6., .36, 9.60))
+	ramp_box(Vector3(0., LEVEL - .18, 3.0), Basis.IDENTITY, Vector3(6., .36, 3.35))
+	var landing := stage.get_child(-1) as StaticBody3D
+	add_obstacle(FRONT, Vector3(.87, .53, .49))
+	await settle()
+	var started := await request()
+	for tick in 70:
+		if not actor.vault.active or actor.vault.phase >= .57:
+			break
+		await tick_actor(Vector3.ZERO)
+	landing.queue_free()
+	for tick in 70:
+		if not actor.vault.active:
+			break
+		await tick_actor(Vector3.ZERO)
+	check(started and not actor.vault.active and actor.vault.phase < .84 and actor.fall.active,
+			"retirada do piso de recepção durante uma transposição média devolve à queda")
 	await clear_stage()
 
 

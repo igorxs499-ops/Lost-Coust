@@ -7,6 +7,7 @@ const Gait := preload("res://scripts/MarchaArthur.gd")
 const Feet := preload("res://scripts/ApoioDosPes.gd")
 const Hands := preload("res://scripts/ApoioDasMaosArthur.gd")
 const LAND_BLEND := .22
+const MEDIUM_LAND_BLEND := .30
 
 enum Outcome { CROSSING, LANDED, ABORTED }
 
@@ -14,6 +15,8 @@ var plan := Plan.new()
 var active := false
 var age := 0.0
 var recovery := 0.0
+var recovery_duration := LAND_BLEND
+var grip_shift := Vector3.ZERO
 var phase: float:
 	get:
 		return clampf(age / plan.duration, 0.0, 1.0)
@@ -75,6 +78,7 @@ func begin(actor: CharacterBody3D, ocean: Ocean, direction: Vector3, speed: floa
 		wrist_anchors.append(contact - along * .054 + normal * .034 if contact.is_finite() else Vector3.INF)
 	capture()
 	hand_load.fill(0.0)
+	grip_shift = Vector3.ZERO
 	age = 0.0
 	recovery = 0.0
 	active = true
@@ -98,11 +102,18 @@ func reset() -> void:
 	hand_load.fill(0.0)
 
 
-func move(delta: float, actor: CharacterBody3D, input: Vector3) -> Outcome:
+func move(delta: float, actor: CharacterBody3D, input: Vector3, ocean: Ocean) -> Outcome:
 	if phase < .16 and input.dot(plan.heading) < -.63:
 		finish_pose()
 		return Outcome.ABORTED
-	age = minf(plan.duration, age + delta)
+	var upcoming := minf(plan.duration, age + delta)
+	var next_phase := upcoming / plan.duration
+	if plan.medium and ((phase < plan.lower_from and next_phase >= plan.lower_from)
+			or (age < plan.duration and upcoming >= plan.duration)):
+		if not plan.landing_still_supported(actor, ocean):
+			finish_pose()
+			return Outcome.ABORTED
+	age = upcoming
 	var origin := actor.global_position
 	var collision := actor.move_and_collide(plan.position_at(phase) - origin, false, .001)
 	actor.velocity = (actor.global_position - origin) / delta
@@ -116,7 +127,8 @@ func move(delta: float, actor: CharacterBody3D, input: Vector3) -> Outcome:
 func finish_pose() -> void:
 	capture()
 	active = false
-	recovery = LAND_BLEND
+	recovery_duration = MEDIUM_LAND_BLEND if plan.medium else LAND_BLEND
+	recovery = recovery_duration
 	hand_load.fill(0.0)
 
 
@@ -124,7 +136,7 @@ func blend_landing(delta: float) -> void:
 	if recovery <= 0.0:
 		return
 	recovery = maxf(0.0, recovery - delta)
-	var weight := smoothstep(0.0, LAND_BLEND, recovery)
+	var weight := smoothstep(0.0, recovery_duration, recovery)
 	for bone in rig.get_bone_count():
 		var current := rig.get_bone_pose_rotation(bone)
 		rig.set_bone_pose_rotation(bone, current.slerp(initial_rotations[bone], weight))
@@ -140,8 +152,8 @@ const BODY_PHASES := [0.0, .16, .33, .50, .65, .81, 1.0]
 const BODIES := [
 	[Vector3.ZERO, Vector3(13, -5, 2), Vector3(20, 6, 4), Vector3(12, 9, 6),
 		Vector3(8, -7, -3), Vector3(13, -5, -2), Vector3.ZERO],
-	[Vector3.ZERO, Vector3(23, -7, -3), Vector3(59, 13, 15), Vector3(60, 24, 17),
-		Vector3(25, 25, 12), Vector3(18, 8, 5), Vector3(4, 0, 0)],
+	[Vector3.ZERO, Vector3(21, -5, -2), Vector3(48, 10, 12), Vector3(49, 19, 14),
+		Vector3(33, 16, 8), Vector3(18, 6, 3), Vector3(12, 0, 0)],
 	[Vector3.ZERO, Vector3(22, 0, 0), Vector3(61, 0, 0), Vector3(55, 0, 0),
 		Vector3(31, 7, 3), Vector3(19, 3, 2), Vector3(4, 0, 0)],
 	[Vector3.ZERO, Vector3(29, -8, -5), Vector3(61, 16, 26), Vector3(58, 24, 32),
@@ -180,6 +192,9 @@ func pose(delta: float) -> void:
 	var transfer := smoothstep(.13, .46, t) * (1.0 - smoothstep(.60, .92, t))
 	var gather := pulse(.0, .125, .275, t)
 	var impact := pulse(.84, .968, 1.10, t)
+	if plan.medium:
+		# A perna da frente recebe a carga, e o tronco continua a descer após o contato.
+		impact = smoothstep(.855 if running else .89, .99, t)
 
 	gait.repose.update(delta)
 	for bone in rig.get_bone_count():
@@ -191,8 +206,10 @@ func pose(delta: float) -> void:
 	var on_top := plan.top + clearance
 	var height := lerpf(origin_height, on_top, smoothstep(.15 if not running else .085, .49, t))
 	height = lerpf(height, final_height, smoothstep(.63, 1.0, t))
-	if plan.support_hand >= 0:
+	if plan.support_hand >= 0 and not plan.medium:
 		height += .079 * pulse(.49, .64, .84, t)
+	elif plan.medium:
+		height += .038 * pulse(.48, .63, .84, t)
 	hip.y = clampf(height - rig.global_position.y - gather * (.055 if running else .102)
 			- impact * (.052 if running else .085), .22, .96)
 	# No passo, o peso muda do pé de impulso para o apoio do caixote.
@@ -202,6 +219,10 @@ func pose(delta: float) -> void:
 	if supported_step:
 		hip.x += side * .045 * pulse(.32, .54, .79, t)
 	hip.z += transfer * (.013 if plan.style == Plan.Style.TWO_HANDS else .046) + impact * .039
+	if plan.medium:
+		var receiver := feet.feet[plan.landing_lead].lane
+		hip.x += receiver * .047 * impact
+		hip.z += .025 * impact
 	rig.set_bone_pose_position(gait.hips, initial_positions[0].lerp(hip, takeover))
 	rig.set_bone_pose_position(gait.spine, initial_positions[1].lerp(gait.rest[gait.spine], takeover))
 	rig.set_bone_pose_position(gait.chest, initial_positions[2].lerp(gait.rest[gait.chest], takeover))
@@ -210,7 +231,7 @@ func pose(delta: float) -> void:
 	gait.rotate_spine(gait.spine, body.x * .40, body.y * .25, body.z * .33)
 	gait.rotate_spine(gait.chest, body.x * .24, -body.y * .33, body.z * .15)
 	gait.rotate_spine(gait.head, -body.x * .59, -body.y * .32, -body.z * .73)
-	adjust_for_grips(t)
+	adjust_for_grips(t, delta)
 	for index in 2:
 		solve_sole(index, t, takeover, off_hand)
 		solve_arm(index, t, body.x)
@@ -220,7 +241,7 @@ static func pulse(start: float, peak: float, end: float, t: float) -> float:
 	return smoothstep(start, peak, t) * (1.0 - smoothstep(peak, end, t))
 
 
-func adjust_for_grips(t: float) -> void:
+func adjust_for_grips(t: float, delta: float) -> void:
 	var adjust := Vector3.ZERO
 	var used := 0
 	for index in 2:
@@ -235,16 +256,21 @@ func adjust_for_grips(t: float) -> void:
 		if length > comfortable:
 			adjust += reach.normalized() * (length - comfortable) * weight
 		used += 1
+	var safe := Vector3.ZERO
 	if used > 0:
-		var parent := rig.get_bone_global_pose(rig.get_bone_parent(gait.hips)).basis
-		var safe := (adjust / used).limit_length(.23)
+		safe = (adjust / used).limit_length(.23)
 		var hip := rig.get_bone_global_pose(gait.hips).origin
 		var world_hip := rig.to_global(hip)
 		var along := (world_hip - plan.front).dot(plan.heading)
 		if along > -.025 and along < plan.depth + .055:
 			safe.y = maxf(safe.y, minf(0.0, plan.top + .17 - world_hip.y))
-		var correction := parent.inverse() * safe
-		rig.set_bone_pose_position(gait.hips, rig.get_bone_pose_position(gait.hips) + correction)
+	if plan.medium:
+		# A mão perde a carga progressivamente, inclusive quando sai do alcance.
+		var speed := 3.3 if safe.length_squared() > grip_shift.length_squared() else .92
+		grip_shift = grip_shift.move_toward(safe, speed * delta)
+		safe = grip_shift
+	var parent := rig.get_bone_global_pose(rig.get_bone_parent(gait.hips)).basis
+	rig.set_bone_pose_position(gait.hips, rig.get_bone_pose_position(gait.hips) + parent.inverse() * safe)
 
 
 func grip_weight(index: int, t: float) -> float:
@@ -268,6 +294,10 @@ func solve_arm(index: int, t: float, pitch: float) -> void:
 	var sign := -1.0 if leading else 1.0
 	var swing := sign * (.47 * drive - .48 * counter) - .14 * landing
 	var spread := .13 * drive + (.36 if plan.support_hand >= 0 else .20) * landing
+	if plan.medium:
+		var release := pulse(.49, .69, .90, t)
+		swing += (.32 if index == plan.support_hand else -.17) * release
+		spread += (.19 if index == plan.support_hand else .11) * release
 	rotate_arm(arm.upper, swing - .21 * pitch, arm.side * spread)
 	rotate_arm(arm.forearm, -.36 * drive - .20 * counter, 0.0)
 
@@ -363,6 +393,16 @@ func solve_sole(index: int, t: float, takeover: float, off_hand: float) -> void:
 		target += plan.across * foot.lane * .030 * scissor
 	elif plan.style == Plan.Style.ONE_HAND and not on_top:
 		target += plan.across * off_hand * .13 * scissor
+
+	if plan.medium and not on_top:
+		var landing_lane := plan.across * foot.lane
+		var lane := (target - rig.global_position).dot(landing_lane)
+		target += landing_lane * maxf(0.0, .069 - lane)
+		# O pé livre se estende ao sair, em vez de manter os dois joelhos recolhidos.
+		if receiving:
+			var extend := pulse(.56, .73, contact, t)
+			target += plan.heading * .047 * extend
+			target.y -= .047 * extend
 
 	var supported := on_top and t >= top_phase and t <= come_off
 	if not supported:

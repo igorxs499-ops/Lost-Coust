@@ -971,7 +971,7 @@ func step_climb(delta: float, direction: Vector3, command: int) -> void:
 
 
 func step_vault(delta: float, direction: Vector3) -> void:
-	var outcome := vault.move(delta, self, direction)
+	var outcome := vault.move(delta, self, direction, ocean)
 	desired_yaw = atan2(vault.plan.heading.x, vault.plan.heading.z)
 	model.rotation.y = lerp_angle(model.rotation.y, desired_yaw, 1.0 - exp(-15.0 * delta))
 	if outcome != VaultMotion.Outcome.ABORTED:
