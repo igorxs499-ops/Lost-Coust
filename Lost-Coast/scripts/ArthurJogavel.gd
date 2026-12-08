@@ -32,6 +32,7 @@ const WaterTransition := preload("res://scripts/TransicaoAquatica.gd")
 const WaterLedge := preload("res://scripts/SaidaElevadaArthur.gd")
 const Breath := preload("res://scripts/FolegoArthur.gd")
 const WaterEffort := preload("res://scripts/EsforcoAquaticoArthur.gd")
+const FoliageContact := preload("res://scripts/ContatoComVegetacao.gd")
 const ClimbMotion := preload("res://scripts/EscaladaArthur.gd")
 const VaultMotion := preload("res://scripts/TransposicaoArthur.gd")
 const GroundBalance := preload("res://scripts/EquilibrioArthur.gd")
@@ -55,6 +56,7 @@ var water_transition := WaterTransition.new()
 var water_ledge := WaterLedge.new()
 var breath := Breath.new()
 var water_effort := WaterEffort.new()
+var foliage := FoliageContact.new()
 var moisture := BodyMoisture.new()
 var slopes := SlopeMotion.new()
 var ground_balance := GroundBalance.new()
@@ -138,6 +140,7 @@ func setup(terrain: Beach, point: Vector2) -> void:
 func set_controlled(controlled: bool) -> void:
 	visible = controlled
 	if not controlled:
+		foliage.reset()
 		water_effort.restore(skeleton)
 		if swimmer.active:
 			exit_water()
@@ -436,6 +439,9 @@ func exit_water(with_transition := false, from_ledge := false) -> void:
 
 
 func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
+	if (swimmer.active or swimmer.exiting or water_ledge.active or fall.active or landing.active
+			or vault.active or climb.active or not is_on_floor() or stand.active or jump.requested):
+		foliage.reset()
 	var wants_vault := vault_requested
 	vault_requested = false
 	var climb_input := climb_command
@@ -572,6 +578,10 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 	var on_dry_ground := not leaving_water and immersion <= Wading.MIN_WET and (
 			wading.depth <= Wading.MIN_WET and wading.weight <= .002) and (
 			jump.state == JumpMotion.State.GROUND and not jump.requested)
+	if on_dry_ground and grounded_before and not stand.active:
+		pace_limit *= foliage.sample(delta, global_position, direction, get_real_velocity(), low)
+	else:
+		foliage.reset()
 	var slope_locomotion := on_dry_ground and not stand.active and (stance <= .001 or stance >= .99)
 	floor_max_angle = SlopeMotion.MAX_ANGLE if on_dry_ground else ORIGINAL_FLOOR_ANGLE
 	if slope_locomotion:
@@ -843,6 +853,15 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if grounded:
 			jump.support_ground(delta, speed, beach, foot_support, jump_weight)
 	fall_body.pose(delta, fall, self, GRAVITY, low)
+	if (on_dry_ground and grounded and not fall.active and not landing.active and not jump.requested
+			and jump.state == JumpMotion.State.GROUND and vault.recovery <= 0.0 and climb.recovery <= 0.0
+			and ground_balance.reaction == GroundBalance.Reaction.NONE):
+		var available := 1.0 - smoothstep(.04, .30, stealth.support_weight) if is_low else 1.0
+		if available > .015:
+			foliage.brace(gait)
+			foliage.pose(delta, gait, stealth.hands, low, available, speed > .12)
+		else:
+			foliage.contact_weights = Vector2.ZERO
 	previous_speed = speed
 	if breath.health > 0.0 or not fall.active:
 		update_breath(delta, false, 0.0)

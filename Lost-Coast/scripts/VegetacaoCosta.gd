@@ -15,6 +15,7 @@ const LOD_INTERVAL:= 0.23
 const SECTOR_WIDTH:= 80.0
 const SECTION_COUNT:= 4
 const CONTACT_CELL:= 0.5
+const Undergrowth := preload("res://scripts/VegetacaoInterativa.gd")
 
 class Plant:
 	var pose: Transform3D
@@ -42,6 +43,7 @@ var wind_velocity:= Vector2.ZERO
 var elapsed:= 0.0
 var current_lod_camera:= Vector3(INF, INF, INF)
 var root_occlusion: ImageTexture
+var undergrowth: Undergrowth
 
 
 func setup(ground: Beach, active_camera: Camera3D) -> void :
@@ -55,6 +57,10 @@ func setup(ground: Beach, active_camera: Camera3D) -> void :
 	build_batch(bananas, "Bananeiras", BANANA_NEAR, BANANA_FAR, BANANA_ATLAS, BANANA_RELIEF, true)
 	refresh_lod(true)
 	build_root_occlusion()
+	undergrowth = Undergrowth.new()
+	undergrowth.name = "CapimEArbustos"
+	add_child(undergrowth)
+	undergrowth.setup(terrain, camera)
 
 
 func plant_sites() -> void :
@@ -242,6 +248,7 @@ func _physics_process(delta: float) -> void :
 	for material in materials:
 		material.set_shader_parameter("wind_bend", wind_bend)
 		material.set_shader_parameter("wind_clock", wind_time)
+	undergrowth.update(delta, wind_bend, wind_time)
 	elapsed += delta
 	if elapsed > LOD_INTERVAL:
 		elapsed = 0.0

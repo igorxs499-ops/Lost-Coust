@@ -321,6 +321,7 @@ func build_coast() -> void :
 	vegetation.name = "VegetacaoCosteira"
 	$Paisagem.add_child(vegetation)
 	vegetation.setup(beach, camera)
+	arthur.foliage.setup(vegetation.undergrowth, arthur)
 	var obstacles := DryObstacles.new()
 	obstacles.name = "ObstaculosCosteiros"
 	$Paisagem.add_child(obstacles)
