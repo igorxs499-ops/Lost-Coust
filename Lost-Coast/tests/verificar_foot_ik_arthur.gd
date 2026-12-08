@@ -45,6 +45,12 @@ func run() -> void:
 	check(longest < .017, "repouso mantém os apoios sem deriva visível")
 	await clear_stage()
 
+	await stop_downhill(16.0, Vector3.FORWARD)
+	await stop_downhill(23.0, Vector3.FORWARD)
+	await stop_downhill(32.0, Vector3.FORWARD)
+	await stop_downhill(46.0, Vector3.FORWARD)
+	await stop_downhill(46.0, Vector3(.65, 0., -1.).normalized())
+
 	await track(0, false, "caminhada")
 	await track(1, false, "corrida")
 	await track(0, true, "agachamento")
@@ -73,6 +79,37 @@ func run() -> void:
 		"natação recebe a última pose de apoio e esmaece a transição original")
 	await clear_stage()
 	quit(int(failures > 0))
+
+
+func stop_downhill(angle: float, heading: Vector3) -> void:
+	await build_stage(angle)
+	for tick in 80:
+		await tick_actor(heading)
+	var largest_drop := 0.0
+	for tick in 100:
+		var before := actor.foot_support.drop
+		await tick_actor(Vector3.ZERO)
+		largest_drop = maxf(largest_drop, actor.foot_support.drop - before)
+	var rig := actor.skeleton
+	var separation := 0.0
+	var furthest := 0.0
+	var closest := INF
+	var planted := actor.is_on_floor()
+	for foot in actor.foot_support.feet:
+		var ankle := rig.get_bone_global_pose(foot.ankle)
+		var heel := rig.to_global(ankle * foot.heel_local)
+		var toe := rig.to_global(rig.get_bone_global_pose(foot.toe) * foot.tip_local)
+		var sole := [heel.y - bed.surface(Vector2(heel.x, heel.z)),
+				toe.y - bed.surface(Vector2(toe.x, toe.z))]
+		closest = minf(closest, minf(sole[0], sole[1]))
+		separation = maxf(separation, minf(sole[0], sole[1]))
+		furthest = maxf(furthest, maxf(sole[0], sole[1]))
+		planted = planted and foot.planted
+	print("IK rampa ", angle, " folga máxima de contato ", separation,
+			" folga máxima da sola ", furthest, " ajuste máximo da pelve ", largest_drop)
+	check(planted and separation < .025 and furthest < .04 and closest > -.015 and largest_drop < .06,
+			"repouso na descida de %.0f° %s apoia ambas as botas" % [angle, heading])
+	await clear_stage()
 
 
 func track(pace: int, low: bool, label: String) -> void:

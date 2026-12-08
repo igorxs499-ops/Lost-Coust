@@ -266,7 +266,7 @@ func edge_clearance(foot: Foot, beach: Beach, target: Vector3, heel: Vector3, ti
 
 func update(delta: float, beach: Beach, phase: float, crouch: float, movement: float,
 		run_mix: float, grounded: bool, settle: bool, body_height: float, stance_fraction: float, fast: float, captured_run := 0.0,
-		slope_stride := 1.0, slope_weight := 0.0) -> void:
+		slope_stride := 1.0, slope_weight := 0.0, resting_slope := 0.0) -> void:
 	if not grounded:
 		reset()
 		return
@@ -283,11 +283,11 @@ func update(delta: float, beach: Beach, phase: float, crouch: float, movement: f
 		var other := feet[1 - index]
 		var can_replant := other.planted and other.weight > .72 and other.recovery <= 0.
 		prepare(foot, delta, beach, world, yaw, local_phase, stance_end, movement, settle,
-				body_height, influence, can_replant, fast, captured_run, crouch, slope_stride, slope_weight)
+				body_height, influence, can_replant, fast, captured_run, crouch, slope_stride, slope_weight, resting_slope)
 
 	var irregular := maxf(sole_influence(feet[0]), sole_influence(feet[1]))
-	var ground_blend := maxf(irregular, smoothstep(0.0, .25, slope_weight))
-	var adjust := maxf(irregular, smoothstep(0.0, .55, slope_weight))
+	var ground_blend := maxf(resting_slope, maxf(irregular, smoothstep(0.0, .25, slope_weight)))
+	var adjust := maxf(resting_slope, maxf(irregular, smoothstep(0.0, .55, slope_weight)))
 	var max_drop := MAX_DROP + .17 * adjust
 	var expected_drop := -0.10
 	var max_drop_for_bend := max_drop
@@ -312,8 +312,12 @@ func update(delta: float, beach: Beach, phase: float, crouch: float, movement: f
 			bend_limit = lerpf(bend_limit, max_drop, ground_blend)
 		max_drop_for_bend = minf(max_drop_for_bend, bend_limit)
 	expected_drop = clampf(minf(maxf(expected_drop, 0.0), max_drop_for_bend), -.10, max_drop)
-	# Apply the drop in the same tick as the foot crosses an uphill edge.
-	drop = maxf(expected_drop, move_toward(drop, expected_drop, 0.55 * delta))
+	if resting_slope > 0.0:
+		# Let the knees take the load progressively as both boots settle.
+		drop = move_toward(drop, expected_drop, .85 * delta)
+	else:
+		# Apply the drop in the same tick as the foot crosses an uphill edge.
+		drop = maxf(expected_drop, move_toward(drop, expected_drop, .55 * delta))
 	var parent := skeleton.get_bone_parent(hips)
 	var parent_basis := skeleton.get_bone_global_pose(parent).basis
 	var correction := parent_basis.inverse() * (inverse.basis * (Vector3.DOWN * drop))
@@ -328,7 +332,7 @@ func update(delta: float, beach: Beach, phase: float, crouch: float, movement: f
 func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: float,
 		phase: float, stance_end: float, movement: float, settle: bool,
 		body_height: float, influence: float, can_replant: bool, fast: float, captured_run: float,
-		crouch_weight: float, slope_stride: float, slope_weight: float) -> void:
+		crouch_weight: float, slope_stride: float, slope_weight: float, resting_slope: float) -> void:
 	var ankle := world * skeleton.get_bone_global_pose(foot.ankle)
 	var toe := world * skeleton.get_bone_global_pose(foot.toe)
 	if slope_stride < 1.0:
@@ -352,6 +356,7 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 	sample_sole(foot, beach, probe_point if precise > 0.0 else ankle.origin,
 			foot.anchor_yaw if foot.planted else yaw, delta, slope_weight)
 	var detail := sole_influence(foot)
+	var support_slope := maxf(slope_weight, resting_slope)
 	# Release a stale contact before the planted ankle crosses the body in a turn.
 	var anchor_local := world.affine_inverse() * foot.anchor
 	if foot.planted and (anchor_local.x * foot.lane < 0.045 or absf(angle_difference(foot.anchor_yaw, yaw)) > 0.55):
@@ -372,12 +377,12 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 		foot.anchor = world * lane_point
 		foot.anchor.y = terrain_height(beach, datum)
 		foot.anchor_yaw = yaw
-		foot.normal = support_normal(foot, beach, datum, slope_weight)
+		foot.normal = support_normal(foot, beach, datum, support_slope)
 		foot.planted = true
 	elif not wants_support:
 		foot.planted = false
-	elif detail > .0:
-		foot.normal = foot.normal.slerp(support_normal(foot, beach, foot.anchor, slope_weight),
+	elif detail > .0 or resting_slope > 0.0:
+		foot.normal = foot.normal.slerp(support_normal(foot, beach, foot.anchor, support_slope),
 				1.0 - exp(-12.0 * delta)).normalized()
 
 	var target_weight := 1.0 if wants_support else 0.0
@@ -390,11 +395,12 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 	var surface_turn := Basis(Quaternion(Vector3.UP, foot.normal))
 	var held_basis := (surface_turn * corrected_yaw * ankle.basis).orthonormalized()
 	var boot_basis := ankle.basis.orthonormalized().slerp(held_basis, support * influence)
-	if detail > .0:
+	var plane_fit := maxf(detail, resting_slope)
+	if plane_fit > .0:
 		var bind := skeleton.get_bone_global_rest(foot.ankle).basis.orthonormalized()
 		var loaded := smoothstep(.015, .13, phase) * (1.0 - smoothstep(stance_end - .13, stance_end, phase))
 		var fitted := surface_turn * Basis(Vector3.UP, foot.anchor_yaw) * bind
-		boot_basis = boot_basis.slerp(fitted.orthonormalized(), detail * support * lerpf(loaded, 1.0, float(settle)))
+		boot_basis = boot_basis.slerp(fitted.orthonormalized(), plane_fit * support * lerpf(loaded, 1.0, float(settle)))
 	var boot_turn := boot_basis * ankle.basis.inverse()
 	heel = boot_turn * heel
 	tip = boot_turn * tip
@@ -435,8 +441,8 @@ func prepare(foot: Foot, delta: float, beach: Beach, world: Transform3D, yaw: fl
 			foot.resting = true
 		foot.target.x = foot.resting_point.x
 		foot.target.z = foot.resting_point.z
-		if detail > 0.0:
-			foot.resting_basis = foot.resting_basis.slerp(boot_basis, detail * (1.0 - exp(-11.0 * delta)))
+		if plane_fit > 0.0:
+			foot.resting_basis = foot.resting_basis.slerp(boot_basis, plane_fit * (1.0 - exp(-11.0 * delta)))
 		foot.orientation = foot.resting_basis
 		heel = foot.orientation * foot.heel_local
 		tip = foot.orientation * ankle.basis.inverse() * (toe * foot.tip_local - ankle.origin)

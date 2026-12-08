@@ -399,9 +399,10 @@ func build_ui() -> void :
 	station_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	station_row.offset_top = 24
 	station_row.offset_right = -26
-	station_row.offset_left = -335
+	station_row.offset_left = -430
 	station_row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	station_row.alignment = BoxContainer.ALIGNMENT_END
+	view_controls["camera"] = add_control(station_row, "camera", "Câmera livre", start_free_camera)
 	view_controls["fly"] = add_control(station_row, "up", "Voo livre", start_flying)
 	var station:= add_control(station_row, "wreck", "Destroços", open_station)
 	station.name = "VoltarEstacao"
@@ -478,9 +479,20 @@ func start_exploring() -> void :
 
 
 func start_flying() -> void:
+	if explorer.active and not explorer.grounded and explorer.free_mode == FreeCamera.FreeMode.FLIGHT:
+		start_exploring()
+		return
 	mark_view("fly")
-	if not explorer.active or explorer.grounded:
-		explorer.set_active(true, far_view)
+	explorer.set_active(true, far_view, false, FreeCamera.FreeMode.FLIGHT)
+	refresh_instruction()
+
+
+func start_free_camera() -> void:
+	if explorer.active and not explorer.grounded and explorer.free_mode == FreeCamera.FreeMode.DETACHED:
+		start_exploring()
+		return
+	mark_view("camera")
+	explorer.set_active(true, false, false, FreeCamera.FreeMode.DETACHED)
 	refresh_instruction()
 
 func restore() -> void :
@@ -500,6 +512,13 @@ func set_terrain_tool(index: int) -> void:
 	refresh_instruction()
 
 func refresh_instruction() -> void :
+	if explorer.active and not explorer.grounded:
+		if explorer.free_mode == FreeCamera.FreeMode.FLIGHT:
+			instruction.text = "Explorar para pousar aqui  ·  Arraste para olhar"
+			return
+		if explorer.free_mode == FreeCamera.FreeMode.DETACHED:
+			instruction.text = "Explorar para voltar ao Arthur  ·  Arraste para olhar"
+			return
 	if explorer.active and not brush:
 		instruction.text = ("Joystick para andar  ·  Arraste para olhar" if explorer.grounded
 			else "Joystick para mover  ·  Arraste para olhar")

@@ -11,6 +11,8 @@ const STICK_RADIUS:= 57.0
 const LOOK_SENSITIVITY:= 0.004
 const NO_FINGER:= -1
 
+enum FreeMode { INSPECT, DETACHED, FLIGHT }
+
 var camera: Camera3D
 var beach: Node3D
 var point_tapped: Callable
@@ -35,6 +37,9 @@ var depth_label: Label
 var water_meters := WaterMeters.new()
 var actor: Arthur
 var grounded := false
+var free_mode := FreeMode.INSPECT
+var landing_from_flight := false
+var player_angles := Vector2.ZERO
 var first_person := false
 var follow_distance := 3.65
 var active:= false
@@ -159,30 +164,47 @@ func connect_water_hold(button: Button, direction: float) -> void:
 	)
 
 
-func set_active(enabled: bool, beach_start := false, play_as_arthur := false) -> void:
+func set_active(enabled: bool, beach_start := false, play_as_arthur := false,
+		mode := FreeMode.INSPECT) -> void:
 	var already_walking := grounded
+	var was_detached := active and not grounded and free_mode == FreeMode.DETACHED
+	var was_flying := active and not grounded and free_mode == FreeMode.FLIGHT
 	active = enabled
 	grounded = enabled and play_as_arthur
+	free_mode = mode
+	var detaching := enabled and not grounded and mode == FreeMode.DETACHED
+	landing_from_flight = (was_flying or landing_from_flight) and (grounded or detaching)
+	if detaching and already_walking:
+		player_angles = Vector2(heading, tilt)
+	elif detaching and not was_detached:
+		player_angles = Vector2(wrapf(actor.model.rotation.y - PI, -PI, PI), -.24)
 	controls.visible = enabled
 	lift.visible = enabled and not grounded
 	ground_controls.visible = grounded
 	water_meters.hide()
 	set_process(enabled and not grounded)
-	set_physics_process(grounded)
+	set_physics_process(grounded or landing_from_flight)
 	_reset_input()
-	actor.set_controlled(grounded)
+	if not landing_from_flight:
+		actor.set_controlled(grounded or detaching)
 	if not enabled:
 		return
 	if grounded:
-		if not already_walking:
+		if was_detached:
+			heading = player_angles.x
+			tilt = player_angles.y
+		elif not already_walking and not landing_from_flight:
 			heading = wrapf(actor.model.rotation.y - PI, -PI, PI)
 			tilt = -0.24
+		if not already_walking:
 			follow_distance = 3.65
 		actor.set_first_person(first_person)
 		_update_perspective_button()
 		sync_ground_buttons()
 		return
-	if beach_start:
+	if detaching:
+		actor.set_first_person(false)
+	if beach_start and not already_walking and not was_detached and not was_flying:
 		var point := Vector2(-4.0, 10.0)
 		camera.position = Vector3(point.x, beach.surface(point) + 1.65, point.y)
 		camera.rotation = Vector3(-0.11, 0.2, 0.0)
@@ -324,12 +346,25 @@ func _process(delta: float) -> void :
 	position.x = clampf(position.x, -limit, limit)
 	position.z = clampf(position.z, -limit, limit)
 	var ground: float = beach.surface(Vector2(position.x, position.z))
-	position.y = clampf(position.y, ground + .54, 48.0)
+	position.y = clampf(position.y, ground + .54, maxf(48.0, ground + .54))
 	camera.position = position
 	camera.rotation = Vector3(tilt, heading, 0.0)
 
 
 func _physics_process(delta: float) -> void:
+	if landing_from_flight:
+		landing_from_flight = false
+		var flight_heading := camera.global_rotation.y
+		actor.arrive_from_flight(camera.global_position, flight_heading)
+		actor.set_controlled(true)
+		dive_camera_blend = 0.0
+		dive_camera_settling = false
+		if not grounded:
+			player_angles = Vector2(flight_heading, -.24)
+			set_physics_process(false)
+			return
+		heading = flight_heading
+		tilt = -.24
 	var move := Vector2.ZERO if input_suspended else movement_input()
 	var amount := move.length()
 	var output := move.normalized() * inverse_lerp(0.12, 1.0, amount) if amount > 0.12 else Vector2.ZERO

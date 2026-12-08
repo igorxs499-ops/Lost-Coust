@@ -179,6 +179,27 @@ func set_controlled(controlled: bool) -> void:
 		foot_support.reset()
 
 
+func arrive_from_flight(view_position: Vector3, view_heading: float) -> void:
+	var point := Vector2(view_position.x, view_position.z)
+	var terrain := beach.surface(point)
+	var query := PhysicsRayQueryParameters3D.create(view_position + Vector3.UP * .05,
+			Vector3(point.x, terrain - .8, point.y), collision_mask, [get_rid()])
+	var support := get_world_3d().direct_space_state.intersect_ray(query)
+	var floor_y: float = terrain if support.is_empty() else maxf(terrain, support.position.y)
+	var surface := water_level(point)
+	var swim_arrival := ocean != null and surface - floor_y > 1.0
+	var arrival_y := floor_y + .025
+	if swim_arrival:
+		arrival_y = maxf(floor_y + .06, minf(view_position.y, surface - Swim.SURFACE_DRAFT))
+	global_position = Vector3(point.x, arrival_y, point.y)
+	reset_physics_interpolation()
+	desired_yaw = wrapf(view_heading + PI, -PI, PI)
+	model.rotation.y = desired_yaw
+	velocity = Vector3.ZERO
+	if swim_arrival:
+		enter_water(surface - arrival_y)
+
+
 func request_jump() -> void:
 	if landing.active:
 		return
@@ -832,9 +853,14 @@ func step(delta: float, direction: Vector3, water_axis := 0.0) -> void:
 		if shared_cycle and speed > .10:
 			wading.share_ground_contacts(beach)
 		var run_support := lerpf(gait.running, gait.run_weight, gait.transition_weight)
+		var resting_slope := 0.0
+		if on_dry_ground and grounded and not move_begun:
+			var grade := get_floor_normal().angle_to(Vector3.UP)
+			resting_slope = smoothstep(deg_to_rad(10.0), deg_to_rad(22.0), grade) * (
+					1.0 - smoothstep(.04, .28, gait.movement))
 		foot_support.update(delta, beach, gait.step_phase, 0., gait.movement, run_support,
 				grounded, not move_begun, global_position.y, gait.stance_fraction, gait.run_weight,
-				gait.run_weight, stride_scale, slope_weight)
+				gait.run_weight, stride_scale, slope_weight, resting_slope)
 	if check_balance:
 		ground_balance.inspect_feet(self, foot_support, beach, from, pre_motion, pre_floor,
 				response.stamina, delta)
