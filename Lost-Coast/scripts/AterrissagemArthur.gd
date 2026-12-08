@@ -12,14 +12,15 @@ enum Rest { FRONT, BACK }
 enum Balance { CENTER, LATERAL, BACKSTEP }
 
 const STAND := 1.77
-const DURATIONS := [0.0, 0.0, .63, .95, 1.19, 1.40, 2.78]
+const DURATIONS := [0.0, 0.0, .63, .95, 1.19, 1.22, 2.78]
 const DEPTHS := [0.0, 0.0, .19, .43, .59, .56, .69]
 const ROLL_PATH := [
 	# Fase, altura da pelve, inclinação da pelve, inclinação da coluna.
-	Vector4(0., .89, 0., 0.), Vector4(.15, .59, .61, .33),
-	Vector4(.29, .49, 1.72, .54), Vector4(.44, .385, 3.72, .43),
-	Vector4(.58, .33, 5.48, .34), Vector4(.73, .63, 6.52, .21),
-	Vector4(.90, .85, TAU, .06), Vector4(1.0, .92, TAU, 0.)]
+	Vector4(0., .90, 0., 0.), Vector4(.11, .69, .26, .26),
+	Vector4(.23, .48, 1.19, .79), Vector4(.34, .43, 2.35, 1.10),
+	Vector4(.46, .36, 3.68, .73), Vector4(.58, .39, 4.94, .38),
+	Vector4(.71, .47, 5.90, .39), Vector4(.84, .69, TAU, .15),
+	Vector4(1., .92, TAU, 0.)]
 const PRONE_PATH := [
 	Vector4(0., .90, .03, 0.), Vector4(.13, .52, .68, .25),
 	Vector4(.25, .19, 1.49, .09), Vector4(.39, .20, 1.48, .08),
@@ -70,6 +71,7 @@ var forward := Vector3.BACK
 var across := Vector3.RIGHT
 var drift := Vector3.ZERO
 var side := 1.0
+var roll_heading := Vector3.BACK
 var forward_load := 0.0
 var side_load := 0.0
 var compression := 0.0
@@ -80,6 +82,7 @@ var previous_hip := Vector3.ZERO
 var previous_rotations: Array[Quaternion] = []
 var boot_from: Array[Transform3D] = []
 var soles: Array[Contact] = [null, null]
+var roll_exit_soles: Array[bool] = [false, false]
 var palms: Array[Contact] = [null, null]
 var palm_load := PackedFloat32Array([0.0, 0.0])
 var feet_load := PackedFloat32Array([0.0, 0.0])
@@ -160,6 +163,8 @@ func begin(actor: CharacterBody3D, fall: Fall, facing: Vector3, energy: float, h
 		var distance := clampf(fall.floor_travel.length() * .35, 1.05, 1.77)
 		if not corridor(clearance, actor.global_position, travel_direction, distance):
 			mode = Mode.HANDS
+		else:
+			roll_heading = fall.floor_travel.slide(normal).normalized()
 	motion_curve = Curves.SOFT if mode == Mode.FLEX else Curves.VERTICAL
 	if balance == Balance.LATERAL:
 		motion_curve = Curves.LATERAL
@@ -189,6 +194,7 @@ func begin(actor: CharacterBody3D, fall: Fall, facing: Vector3, energy: float, h
 	for foot in feet.feet:
 		boot_from.append(rig.global_transform * rig.get_bone_global_pose(foot.ankle))
 	soles.fill(null)
+	roll_exit_soles.fill(false)
 	palms.fill(null)
 	palm_load.fill(0.0)
 	feet_load.fill(0.0)
@@ -232,9 +238,10 @@ func step(delta: float, actor: CharacterBody3D, intent: Vector3, pace: float, gr
 		head_height = move_toward(head_height, minf(head_height, .98), delta * .58)
 	var rate := 11.5 if mode == Mode.RAGDOLL else 13.0
 	if mode == Mode.ROLL:
-		rate = lerpf(2.75, 8.8, smoothstep(.35, .74, phase))
+		rate = 3.1 - 1.8 * window(.08, .22, .57, .75, phase)
+		rate += 2.8 * smoothstep(.72, .97, phase)
 	drift *= exp(-rate * delta)
-	var release_start := .57 if mode == Mode.FLEX else (.81 if mode == Mode.RAGDOLL else .70)
+	var release_start := .57 if mode == Mode.FLEX else (.81 if mode >= Mode.ROLL else .70)
 	var release := smoothstep(release_start, 1.0, phase)
 	var desired := intent.slide(normal).slide(Vector3.UP) * pace * release * (.54 if mode >= Mode.HANDS else .82)
 	if critical:
@@ -289,7 +296,7 @@ func body_path(at: float) -> Vector3:
 	if mode == Mode.RAGDOLL:
 		return interpolate_path(PRONE_PATH if rest == Rest.FRONT else SUPINE_PATH, minf(at, .37) if critical else at)
 	if mode == Mode.ROLL:
-		return interpolate_path(ROLL_PATH, at)
+		return roll_path(at)
 	if motion_curve.is_empty():
 		return Vector3(.92, 0.0, 0.0)
 	Curves.sample(motion_curve, at, body_sample)
@@ -316,12 +323,37 @@ static func interpolate_path(path: Array, at: float) -> Vector3:
 	return Vector3(last.y, last.z, last.w)
 
 
+static func roll_path(at: float) -> Vector3:
+	for i in range(1, ROLL_PATH.size()):
+		var a: Vector4 = ROLL_PATH[i - 1]
+		var b: Vector4 = ROLL_PATH[i]
+		if at > b.x:
+			continue
+		var before: Vector4 = ROLL_PATH[maxi(0, i - 2)]
+		var after: Vector4 = ROLL_PATH[mini(i + 1, ROLL_PATH.size() - 1)]
+		var t := clampf(inverse_lerp(a.x, b.x, at), 0.0, 1.0)
+		var outgoing := (b - before) * ((b.x - a.x) / (b.x - before.x))
+		var incoming := (after - a) * ((b.x - a.x) / (after.x - a.x))
+		if i == 1:
+			outgoing.z = 0.0
+		if b.z == TAU:
+			incoming.z = 0.0
+		if a.z == TAU:
+			outgoing.z = 0.0
+		var sample := a.lerp(b, smoothstep(0.0, 1.0, t))
+		sample += t * (1.0 - t) * ((1.0 - t) * outgoing - t * incoming)
+		# O arco da pelve avança uma única volta, mesmo na saída em pé.
+		return Vector3(sample.y, clampf(sample.z, a.z, b.z), sample.w)
+	return Vector3(.92, TAU, 0.0)
+
+
 func pose(delta: float, actor: CharacterBody3D, gravity: float) -> void:
 	var space := actor.get_world_3d().direct_space_state
 	var world := rig.global_transform
 	var inverse := world.affine_inverse()
-	var control := smoothstep(0.0, .16 if mode == Mode.RAGDOLL else .20, phase)
-	var handoff := smoothstep(.74, .99, phase) if not critical else 0.0
+	var rolling := mode == Mode.ROLL
+	var control := smoothstep(0.0, .115 if rolling else (.16 if mode == Mode.RAGDOLL else .20), phase)
+	var handoff := smoothstep(.84 if rolling else .74, .99, phase) if not critical else 0.0
 	var strength := 1.0 - handoff
 	var source := body_path(phase)
 	var neutral := rig.get_bone_pose_position(gait.hips)
@@ -331,10 +363,15 @@ func pose(delta: float, actor: CharacterBody3D, gravity: float) -> void:
 	var turn := clampf(side_load * .08, -.29, .29) * low
 	var off_back := window(.35, .50, .63, .79, phase) if mode == Mode.RAGDOLL and rest == Rest.BACK else 0.0
 	turn -= .20 * side * off_back
-	var angle := Quaternion(Vector3(1.0, .10 * side, .12 * side).normalized(), base_pitch)
-	if mode != Mode.ROLL:
-		angle = Quaternion(Vector3.RIGHT, base_pitch)
 	var plane := (inverse.basis * Basis(across, normal, forward)).orthonormalized()
+	var pitch_axis := Vector3.RIGHT
+	var shoulder_dip := 0.0
+	if rolling:
+		pitch_axis = (inverse.basis * normal.cross(roll_heading)).normalized()
+		shoulder_dip = .40 * side * window(.09, .25, .38, .61, phase)
+	var angle := Quaternion(plane.inverse() * pitch_axis if rolling else Vector3.RIGHT, base_pitch)
+	if rolling:
+		angle = angle * Quaternion(Vector3.BACK, shoulder_dip)
 	var frame := plane * Basis(angle)
 	var hip_swing := (.06 * low - .15 * off_back) * side + turn * .22
 	var directional := balance != Balance.CENTER
@@ -348,15 +385,18 @@ func pose(delta: float, actor: CharacterBody3D, gravity: float) -> void:
 		rear = .075 * low
 	if mode == Mode.RAGDOLL and rest == Rest.BACK:
 		rear = -.11 * low
+	if rolling:
+		var over_shoulder := window(.13, .31, .46, .72, phase)
+		hip_swing = side * (.066 * over_shoulder - .043 * window(.42, .58, .68, .87, phase))
+		rear = lerpf(-.058, .115, smoothstep(.10, .46, phase)) * low
 	var planted_hip := actor.global_position + normal * (source.x + neutral.y - .92)
 	planted_hip += across * hip_swing + forward * (rear + clampf(forward_load * .025, -.091, .11) * low)
 	var hips := inverse * planted_hip
 	var parent := rig.get_bone_global_pose(rig.get_bone_parent(gait.hips)).affine_inverse()
 	rig.set_bone_pose_position(gait.hips, neutral.lerp(parent * hips, strength))
-	var pitch_axis := Vector3(1.0, .10 * side, .12 * side).normalized() if mode == Mode.ROLL else Vector3.RIGHT
 	# Após a volta inteira, a mistura continua a partir de zero. Multiplicar
 	# diretamente um ângulo próximo a 2π faria o corpo girar de volta.
-	var turn_pitch := wrapf(base_pitch, -PI, PI) if mode == Mode.ROLL else base_pitch
+	var turn_pitch := wrapf(base_pitch, -PI, PI) if rolling else base_pitch
 	air.rotate(gait.hips, pitch_axis, turn_pitch * strength)
 	air.rotate(gait.hips, Vector3.BACK, turn * strength)
 	var slope_axis := Vector3.UP.cross(plane.y)
@@ -369,6 +409,9 @@ func pose(delta: float, actor: CharacterBody3D, gravity: float) -> void:
 		rise_through_hips = .17 * window(.52, .67, .76, .94, phase)
 	gait.rotate_spine(gait.head, (-spine_pitch * .59 - .14 * low + rise_through_hips) * strength,
 			.13 * turn - torso_turn * .46, -.12 * turn)
+	if rolling:
+		gait.rotate_spine(gait.chest, 0.0, shoulder_dip * .37, shoulder_dip * strength)
+		gait.rotate_spine(gait.head, .50 * window(.12, .25, .51, .70, phase), -shoulder_dip * .58, -shoulder_dip * .58)
 
 	for index in 2:
 		var arm := hands.arms[index]
@@ -385,10 +428,13 @@ func pose(delta: float, actor: CharacterBody3D, gravity: float) -> void:
 			arm_axis.y += .38 * openness
 			if balance == Balance.BACKSTEP:
 				arm_axis.z -= .52 * counterweight
-		if mode == Mode.ROLL:
-			cuff = lerpf(.30, 1.51, low)
-			arm_axis = Vector3(lane * .29, -.63 + .48 * low, .38 + .44 * low)
-			fist = Vector3(-lane * .45, .62, .54)
+		if rolling:
+			var gather := window(.16, .27, .52, .72, phase)
+			var lead := lane == side
+			cuff = lerpf(.40 if lead else .64, 1.70, gather)
+			arm_axis = Vector3(lane * (.31 if lead else .48), -.69, .49).lerp(
+					Vector3(lane * .25, -.91, .23), gather)
+			fist = Vector3(-lane * .57, .49, .56).lerp(Vector3(-lane * .36, .51, -.60), gather)
 		elif mode == Mode.RAGDOLL:
 			arm_axis = Vector3(lane * (.44 + .08 * side * lane), -.72, .30)
 			cuff = .29 + .44 * low
@@ -401,10 +447,11 @@ func pose(delta: float, actor: CharacterBody3D, gravity: float) -> void:
 		air.aim_chain(arm.upper, arm.forearm, arm.hand, frame * arm_axis, frame * fist, cuff, strength * control)
 		var fold := .20 + .49 * low
 		var thigh := Vector3(lane * .13, -.92 + .55 * low, .16 + .40 * low)
-		if mode == Mode.ROLL:
-			var tuck := window(.13, .24, .48, .68, phase)
-			thigh = Vector3(lane * .16, -.75 + tuck * .86, .32 + tuck * .60)
-			fold += 1.08 * tuck
+		if rolling:
+			var late := .045 if lane == side else 0.0
+			var tuck := window(.15 + late, .31 + late, .53 + late, .68 + late, phase)
+			thigh = Vector3(lane * .19, -.81 + tuck * .68, .30 + tuck * .60)
+			fold += 1.20 * tuck
 		elif mode == Mode.RAGDOLL:
 			var tuck := window(.31, .53, .68, .84, phase) * (.78 if lane == side else .39)
 			thigh = Vector3(lane * .12, -.94 + .48 * tuck, .07 + .72 * tuck)
@@ -433,13 +480,18 @@ func pose(delta: float, actor: CharacterBody3D, gravity: float) -> void:
 
 func raise_for_surface(space: PhysicsDirectSpaceState3D, ground_y: float) -> void:
 	var correction := 0.0
-	correction = maxf(correction, marker_clearance(space, gait.head, .147, ground_y))
+	correction = maxf(correction, marker_clearance(space, gait.head, .165 if mode == Mode.ROLL else .147, ground_y))
 	correction = maxf(correction, marker_clearance(space, gait.hips, .125, ground_y))
 	correction = maxf(correction, marker_clearance(space, gait.chest, .154, ground_y))
+	if mode == Mode.ROLL and phase < .68:
+		for index in 2:
+			correction = maxf(correction, marker_clearance(space, hands.arms[index].upper, .067, ground_y))
+			correction = maxf(correction, marker_clearance(space, hands.arms[index].forearm, .054, ground_y))
 	if mode == Mode.ROLL or phase < .77:
+		var free_leg := 1.0 - smoothstep(.64, .75, phase) if mode == Mode.ROLL else 1.0
 		for foot in feet.feet:
-			correction = maxf(correction, marker_clearance(space, foot.shin, .069, ground_y))
-			correction = maxf(correction, marker_clearance(space, foot.ankle, .062, ground_y))
+			correction = maxf(correction, marker_clearance(space, foot.shin, .069, ground_y) * free_leg)
+			correction = maxf(correction, marker_clearance(space, foot.ankle, .062, ground_y) * free_leg)
 	var parent := rig.get_bone_global_pose(rig.get_bone_parent(gait.hips)).basis
 	var lift := parent.inverse() * rig.global_basis.inverse() * Vector3.UP * minf(.48, correction)
 	rig.set_bone_pose_position(gait.hips, rig.get_bone_pose_position(gait.hips) + lift)
@@ -467,8 +519,9 @@ func foot_weight(index: int) -> float:
 		start = (.37 if lead else .60) if rest == Rest.BACK else (.48 if lead else .66)
 		stop = .90
 	elif mode == Mode.ROLL:
-		start = .52 if lead else .62
-		stop = .86
+		var entry := window(.016 if lead else .029, .063, .097, .202 if lead else .165, phase)
+		var exit := window(.64 if lead else .72, .75 if lead else .83, .87, .99, phase)
+		return entry + exit
 	return window(start, start + .13, stop - .06, stop + .10, phase)
 
 
@@ -480,6 +533,10 @@ func foot_contact_start(lead: bool) -> float:
 
 func sole_contact(space: PhysicsDirectSpaceState3D, at: Vector3, index: int) -> Contact:
 	var anchor := soles[index]
+	if mode == Mode.ROLL and phase >= .62 and not roll_exit_soles[index]:
+		anchor = null
+		soles[index] = null
+		roll_exit_soles[index] = true
 	if anchor != null and anchor.update():
 		return anchor
 	var foot := feet.feet[index]
@@ -493,6 +550,8 @@ func sole_contact(space: PhysicsDirectSpaceState3D, at: Vector3, index: int) -> 
 		stride *= .48
 	elif balance == Balance.BACKSTEP:
 		stride = -.29 if lead else -.055
+	elif mode == Mode.ROLL:
+		stride = (.26 if lead else -.05) if phase > .62 else (.11 if lead else -.04)
 	var spot := at + across * foot.lane * width + forward * stride + drift * .070
 	if mode <= Mode.HANDS:
 		var heel := boot_from[index] * foot.heel_local
@@ -519,7 +578,7 @@ func plant_foot(space: PhysicsDirectSpaceState3D, at: Vector3, index: int, stren
 	var lateral_axis := anchor.normal.cross(axis).normalized()
 	var aligned := (Basis(lateral_axis, anchor.normal, axis) *
 			rig.get_bone_global_rest(foot.ankle).basis).orthonormalized()
-	if mode == Mode.FLEX or mode == Mode.HEAVY:
+	if mode == Mode.FLEX or mode == Mode.HEAVY or (mode == Mode.ROLL and phase < .23):
 		var lead := foot.lane == side
 		var contact_start := foot_contact_start(lead)
 		var ankle_settle := smoothstep(contact_start, contact_start + .16, phase)
@@ -539,6 +598,8 @@ func plant_foot(space: PhysicsDirectSpaceState3D, at: Vector3, index: int, stren
 	var sole := maxf(-(basis * toe).dot(anchor.normal), -(basis * foot.heel_local).dot(anchor.normal))
 	target += anchor.normal * maxf(0.0, sole + .005 - (target - anchor.point).dot(anchor.normal))
 	var guide := forward + across * foot.lane * .15 + normal * (.20 if mode == Mode.RAGDOLL else .08)
+	if mode == Mode.ROLL:
+		guide = roll_heading + across * foot.lane * .32 + normal * .20
 	feet.solve(foot, inv * target, (inv.basis * basis).orthonormalized(), 0., 0., Vector3.ZERO,
 			0.0, (inv.basis * guide).normalized(), knee_reach(foot))
 	var toe_rest := rig.get_bone_rest(foot.toe).basis.get_rotation_quaternion()
@@ -547,6 +608,8 @@ func plant_foot(space: PhysicsDirectSpaceState3D, at: Vector3, index: int, stren
 
 
 func palm_weight(index: int) -> float:
+	if mode == Mode.ROLL:
+		return .72 * window(.10, .178, .235, .32, phase) if hands.arms[index].side == side else 0.0
 	if mode != Mode.HANDS and (mode != Mode.RAGDOLL or tight < .67 or critical):
 		return 0.0
 	var start := .16 + .033 * index

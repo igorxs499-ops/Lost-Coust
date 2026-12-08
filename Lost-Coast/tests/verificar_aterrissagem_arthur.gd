@@ -36,6 +36,20 @@ func run() -> void:
 	var roll := await scenario_drop(3.65, 4.2)
 	check(roll.mode == Land.Mode.ROLL and roll.inverted and roll.upright and roll.distance > .36 and roll.max_step < .104,
 			"rolamento efetivo redistribui o impulso horizontal sem deslocar a cápsula por teletransporte")
+	check(roll.entry_feet > .70 and roll.palm > .50 and roll.exit_feet > .90
+			and roll.min_clearance > .06 and roll.arm_clearance > -.015,
+			"rolamento carrega as botas na entrada, passa pelo ombro e reassenta os pés na saída")
+	var diagonal := await scenario_drop(3.65, 4.2, 0.0, true, false, -1.35)
+	check(diagonal.mode == Land.Mode.ROLL and diagonal.side < 0.0 and diagonal.travel.x < -.30
+			and diagonal.upright and diagonal.exit_feet > .90,
+			"rolamento acompanha o impulso diagonal e espelha o ombro de entrada")
+	var continuous := true
+	var last_angle := 0.0
+	for tick in range(1, 121):
+		var angle := Land.roll_path(tick / 120.0).y
+		continuous = continuous and angle >= last_angle - .0001 and angle - last_angle < .15
+		last_angle = angle
+	check(continuous and is_equal_approx(last_angle, TAU), "a pelve completa um giro contínuo sem girar para trás")
 	var wall := await scenario_drop(3.65, 4.2, 0.0, false, true)
 	check(wall.mode != Land.Mode.ROLL, "um obstáculo na trajetória impede o rolamento")
 	var slope := await scenario_drop(3.9, 3.3, 24.0)
@@ -92,6 +106,9 @@ func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := fal
 	var actual_normal := Vector3.UP
 	var last_phase := -1.0
 	var boot_reach := 0.0
+	var entry_feet := 0.0
+	var exit_feet := 0.0
+	var arm_clearance := INF
 	for tick in 380:
 		if face_forward and not landed:
 			actor.model.rotation.y = 0.0
@@ -141,6 +158,14 @@ func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := fal
 			anatomical = maxf(anatomical, absf(ankle.origin.distance_to(shin) - foot.shin_length))
 			anatomical = maxf(anatomical, absf(upper.distance_to(forearm) - arm.upper_length))
 			anatomical = maxf(anatomical, absf(wrist.distance_to(forearm) - arm.forearm_length))
+			if recovery.mode == Land.Mode.ROLL:
+				if recovery.phase < .21:
+					entry_feet = maxf(entry_feet, recovery.feet_load[index])
+				elif recovery.phase > .70:
+					exit_feet = maxf(exit_feet, recovery.feet_load[index])
+				for joint in [wrist, forearm]:
+					var point := rig.to_global(joint)
+					arm_clearance = minf(arm_clearance, point.y - bed.surface(Vector2(point.x, point.z)))
 			if recovery.palm_load[index] > .83:
 				var anchor: Land.Contact = recovery.palms[index]
 				var hand := rig.to_global(wrist)
@@ -162,7 +187,9 @@ func scenario_drop(drop: float, motion := 0.0, angle := 0.0, face_forward := fal
 			if recovery.mode == Land.Mode.RAGDOLL and recovery.phase > .07 and recovery.phase < .30:
 				physics_applied = maxf(physics_applied, actor.fall_body.masses[index].velocity.length())
 	var out := {"mode": actor.landing.mode, "rest": actor.landing.rest, "returned": landed and finished,
+			"entry_feet": entry_feet, "exit_feet": exit_feet, "arm_clearance": arm_clearance,
 			"balance": actor.landing.balance, "side": actor.landing.side, "boot_reach": boot_reach,
+			"travel": actor.global_position - hit,
 			"normal": actual_normal, "phase": last_phase, "hip": hip, "knee": knee, "palm": palm,
 			"palm_error": palm_error, "tangent_error": tangent_error, "stance_error": max_foot_error, "distance": hit.distance_to(actor.global_position),
 			"max_step": longest, "min_clearance": lowest, "impairment": wear,
